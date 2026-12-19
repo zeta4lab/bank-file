@@ -1,0 +1,121 @@
+---
+name: bank-file
+description: >-
+  Use this skill when the user wants to inspect, decrypt, summarize, query, view
+  in BankFile.app, or convert encrypted KakaoBank or TossBank Excel (.xlsx) statements
+  into JSON, CSV, YAML, or Markdown using the agent-first `bank-file` Swift CLI.
+---
+
+# BankFile — Agent-First Bank XLSX Decryptor, Query & Converter
+
+Use `bank-file` to safely decrypt, summarize, query, view, and convert KakaoBank (Agile v4.4) and TossBank (Standard v4.2) `.xlsx` statements locally on macOS.
+
+## Agent Protocol & Zero-Secret Rules
+
+1. **Always pass `--json`** (or set `BANK_FILE_OUTPUT=json`).
+   - Every command and error returns a `schemaVersion=1` JSON envelope (`ok`, `command`, `data` or `error.{code,message,retryable,hint}`).
+   - `--json` disables accidental TTY hangs so unhandled encrypted files fail fast with `PASSWORD_REQUIRED` (exit `4`).
+2. **Preferred password flow (Agent NEVER sees the password)**:
+   - First check Keychain status (returns profile names only, never secrets):
+     ```zsh
+     bank-file keychain status --json
+     ```
+   - If configured → pass `--password-keychain` (or `--password-keychain=<profile>`).
+   - If not configured (or password differs) → pass `--password-gui`:
+     - Pops up a native macOS `NSSecureTextField` dialog directly on the user's screen (with an optional "Save to Keychain" checkbox).
+     - The user types the password directly into macOS; the agent never sees it.
+   - To set up Keychain directly without chat exposure:
+     ```zsh
+     bank-file keychain set --password-gui --json
+     ```
+3. **Fallback password inputs** (only if user explicitly provides a secret path, env var, or password):
+   - `--password-file <path>` (e.g. `0600` file), `--password-env <VAR>`, `--password-stdin`, `--password-fd <n>`.
+   - Plaintext `--password` / `-p` is intentionally rejected (`INSECURE_PASSWORD_ARG`).
+   - There is intentionally no `keychain get` command (`SECRET_EXPORT_FORBIDDEN`).
+4. **Never dump full raw statements into context unnecessarily**:
+   - Prefer `inspect --json` → `summary --json` (zero raw rows) → `query --json --limit 50 --redact` or `convert -o <path> --json` (writes `0600` files, returns metadata only on stdout).
+5. **Never log, echo, commit, or store passwords or raw transaction data** in agent memory, artifacts, or repositories.
+
+## Step 1: Discover & Check Environment
+
+```zsh
+bank-file doctor --json
+bank-file describe --json
+```
+
+If `bank-file` is missing, install from the repository:
+
+```zsh
+./build.sh --install
+```
+
+## Step 2: Inspect Without Password
+
+```zsh
+bank-file inspect "<input.xlsx>" --json
+```
+
+## Step 3: Choose the Operation
+
+### A. Compact Summary (Zero Raw Rows)
+
+```zsh
+# Using Keychain
+bank-file summary "<input.xlsx>" --password-keychain --json
+
+# Or native macOS secure password dialog
+bank-file summary "<input.xlsx>" --password-gui --json
+```
+
+### B. Filtered, Paginated Query (Low-Context Inspection)
+
+Defaults to `--limit 50` with `totalMatched` and `hasMore`. Add `--redact` to mask account digits and redact memos:
+
+```zsh
+bank-file query "<input.xlsx>" --password-keychain \
+  --from 2026-08-01 --to 2026-08-31 \
+  --direction expense --min-amount 10000 \
+  --sort amount --desc --limit 20 --redact \
+  --json
+```
+
+### C. Convert to JSON / CSV / YAML / Markdown
+
+Single file (format inferred from extension, `0600` permissions, no-clobber unless `--force`):
+
+```zsh
+bank-file convert "<input.xlsx>" --password-gui -o "<output.json>" --json
+```
+
+All 4 formats (`json`, `csv`, `yaml`, `md`) in one decryption pass:
+
+```zsh
+bank-file convert "<input.xlsx>" --password-keychain \
+  --all-formats --out-dir "<out_dir>" \
+  --json
+```
+
+Validate without writing files (`--dry-run`), or inspect arbitrary sheets (`--raw`):
+
+```zsh
+bank-file convert "<input.xlsx>" --password-keychain --all-formats --out-dir "<out_dir>" --dry-run --json
+```
+
+### D. Open Full macOS Table Viewer (`BankFile.app`)
+
+```zsh
+bank-file open "<input.xlsx>" --json
+```
+
+## Step 4: Exit Codes & Recovery
+
+| Exit | Error Code | Retryable | Agent Action |
+|---|---|---|---|
+| `0` | — | — | Success (`ok: true`) |
+| `2` | `INVALID_ARGUMENTS` / `INSECURE_PASSWORD_ARG` / `NON_INTERACTIVE_CONFLICT` / `SECRET_EXPORT_FORBIDDEN` | No | Fix flags (check `describe --json`) |
+| `3` | `WRONG_PASSWORD` | Yes | Retry with `--password-gui` or verify password |
+| `4` | `PASSWORD_REQUIRED` / `KEYCHAIN_ITEM_NOT_FOUND` / `PASSWORD_CANCELLED` | Yes | Use `--password-gui` or `keychain set --password-gui` |
+| `5` | `LEGACY_XLS` / `UNSUPPORTED_ENCRYPTION` | No | Ask user for `.xlsx` export |
+| `6` | `HEADER_NOT_FOUND` | Yes | Retry with `--raw` |
+| `7` | `FILE_EXISTS` | Yes | Confirm overwrite and pass `--force`, or pick new path |
+| `8` | `FILE_NOT_FOUND` | No | Verify input file path |

@@ -1,0 +1,84 @@
+# bank-file
+
+카카오뱅크·토스뱅크의 암호화된 거래내역 `.xlsx` 파일을 macOS 로컬 메모리에서 복호화해 **표 형식 창 GUI(`BankFile.app`)** 로 보고, **에이전트 친화형 Swift CLI(`bank-file`)** 로 조회·요약·변환(`json`, `csv`, `yaml`, `md`)하는 도구 및 플러그인입니다.
+
+외부 Swift 패키지 의존성 없이 macOS 내장 프레임워크(`CommonCrypto`, `Security`, `zlib`, `Foundation`, `AppKit`, `SwiftUI`)만으로 동작합니다.
+
+## 주요 기능
+
+- **MS-OFFCRYPTO 암호화 해제 (순수 Swift)**
+  - **카카오뱅크**: Agile Encryption (v4.4, AES-CBC + SHA-1/256/384/512)
+  - **토스뱅크**: Standard Encryption (v2.2/3.2/4.2, AES-ECB + SHA-1)
+  - 평문 `.xlsx` 자동 통과, 구형 BIFF `.xls` 명확한 오류 코드(`LEGACY_XLS`) 반환
+- **에이전트 비노출 비밀번호 입력 (macOS 네이티브)**
+  - **`--password-gui`**: CLI가 macOS 네이티브 보안 비밀번호 창(`NSSecureTextField`)을 띄워 사용자가 직접 입력 → 채팅·에이전트·로그에 비밀번호가 전혀 남지 않음 (오입력 시 최대 3회 재시도, "Keychain에 저장" 체크박스 제공)
+  - **`--password-keychain` & `bank-file keychain <set|status|delete>`**: macOS Keychain(`net.zeta4.bank-file`)에 안전하게 저장·재사용 (보안상 `keychain get` 출력 명령은 의도적으로 차단)
+  - 그 외 `--password-stdin`, `--password-fd <n>`, `--password-env <VAR>`, `--password-file <path>`, 대화형 TTY 숨김 입력 지원 (평문 `--password` 인자는 차단)
+- **에이전트 친화형 CLI 계약 (`ec2bar` 패턴 계승)**
+  - 전역 `--json` (또는 `BANK_FILE_OUTPUT=json`): 모든 성공·오류를 `schemaVersion=1` JSON 봉투(`ok`, `command`, `data` / `error.{code,message,retryable,hint}`)로 통일
+  - 자기 기술(`describe --json`), 환경 점검(`doctor --json`), 암호화 메타데이터 확인(`inspect --json`)
+  - 컨텍스트 절약 명령: 원본 행 비노출 집계(`summary`), 필터·정렬·페이지네이션·마스킹 조회(`query --limit 50 --redact`)
+  - 안전한 변환(`convert`): 단일/4종 일괄 변환(`--all-formats --out-dir`), `--dry-run`, 덮어쓰기 방지(`--force`), `0600` 원자적 저장, 파일 저장 + `--json` 시 메타데이터만 stdout 출력
+- **macOS 데스크톱 창 GUI (`BankFile.app`)**
+  - 메뉴바 상주형이 아닌 일반 데스크톱 창 앱 (드래그&드롭, `⌘O`, Finder "다음으로 열기")
+  - Keychain 저장/불러오기 연동, 네이티브 거래내역 `Table` (정렬·검색·입출금 필터·요약 바), 원본 시트 뷰어, `JSON / CSV / YAML / Markdown` 미리보기·복사·저장
+
+## 빌드 및 설치
+
+macOS 14+ / Swift 6 이상이 필요합니다.
+
+```zsh
+# 앱(BankFile.app) + CLI(bank-file) 빌드 및 설치
+# -> /Applications/BankFile.app
+# -> ~/.local/bin/bank-file
+./build.sh --install
+
+# CLI만 단독 빌드/설치
+./build.sh --cli-only --install
+```
+
+## CLI 사용 예시
+
+```zsh
+# 0. 에이전트용 기능/스키마/종료코드 탐색 및 진단
+bank-file describe --json
+bank-file doctor --json
+
+# 1. 비밀번호 없이 파일 암호화 메타데이터 확인
+bank-file inspect statement.xlsx --json
+
+# 2. (권장) macOS 네이티브 보안 입력창으로 비밀번호 입력 — 에이전트·채팅 비노출
+bank-file convert statement.xlsx --password-gui -o statement.json --json
+
+# 3. (권장) macOS Keychain에 한 번만 저장해 두고 재사용
+bank-file keychain set --password-gui --json
+bank-file keychain status --json
+bank-file summary statement.xlsx --password-keychain --json
+bank-file convert statement.xlsx --password-keychain --all-formats --out-dir ./out --json
+
+# 4. 필터·정렬·페이지네이션·마스킹 조회 (기본 50건 제한)
+bank-file query statement.xlsx --password-keychain \
+  --from 2026-08-01 --to 2026-08-31 --direction expense \
+  --sort amount --desc --limit 20 --redact --json
+
+# 5. macOS GUI 표 뷰어로 열기
+bank-file open statement.xlsx --json
+```
+
+## 에이전트 플러그인 번들
+
+- 매니페스트: `plugins/bank-file/plugin.json`
+- 스킬: `plugins/bank-file/skills/bank-file/SKILL.md`
+- 마켓플레이스 인덱스: `.agents/plugins/marketplace.json`
+
+## 테스트
+
+실제 은행 파일이나 개인정보는 저장소에 포함하지 않으며, 테스트 시 메모리에서 합성 Agile/Standard 암호화 워크북을 생성해 검증합니다.
+
+```zsh
+swift test
+```
+
+## 라이선스
+
+Apache License 2.0 ([LICENSE](./LICENSE))

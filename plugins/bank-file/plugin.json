@@ -1,0 +1,27 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "bank-file",
+  "version": "0.1.0",
+  "description": "Decrypts KakaoBank and TossBank password-protected XLSX statements on macOS and converts them to JSON, CSV, YAML, or Markdown via the bank-file CLI and BankFile.app.",
+  "author": {
+    "name": "zeta4lab"
+  },
+  "repository": "https://github.com/zeta4lab/bank-file",
+  "license": "Apache-2.0",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "BankFile",
+        "shortDescription": "Decrypt KakaoBank & TossBank XLSX to JSON/CSV/YAML/MD",
+        "longDescription": "Inspect and decrypt password-protected KakaoBank (Agile) and TossBank (Standard) Excel statements locally on macOS using the bank-file Swift CLI or BankFile.app table viewer, and export to JSON, CSV, YAML, or Markdown.",
+        "developerName": "zeta4lab",
+        "category": "Productivity",
+        "defaultPrompt": [
+          "Convert this encrypted KakaoBank XLSX file to JSON using bank-file.",
+          "Inspect this TossBank XLSX file and export it as CSV and Markdown.",
+          "Open this bank statement XLSX in BankFile.app."
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "bank-file",
+  "interface": {
+    "displayName": "BankFile"
+  },
+  "plugins": [
+    {
+      "name": "bank-file",
+      "source": {
+        "source": "local",
+        "path": "./plugins/bank-file"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "NONE"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
