@@ -1,0 +1,501 @@
+import BankFileCLICore
+import BankFileCore
+import Foundation
+import XCTest
+
+final class BankFileTests: XCTestCase {
+    // MARK: - KakaoBank Agile Encryption End-to-End
+
+    func testKakaoBankAgileDecryptParseAndExportAllFourFormats() throws {
+        let rows: [[String]] = [
+            ["카카오뱅크 거래내역"],
+            [],
+            ["거래일시", "구분", "거래금액", "거래 후 잔액", "거래구분", "내용", "메모"],
+            ["2026.08.29 09:15:00", "출금", "-12,500", "987,500", "체크카드", "합성커피숍", "아메리카노, 샷추가"],
+            ["2026.08.29 12:30:45", "입금", "50,000", "1,037,500", "이체", "홍길동", "점심 정산 | 분담"],
+        ]
+        let zip = SyntheticWorkbookFactory.makePlainXLSX(sheetName: "카카오뱅크 거래내역", rows: rows)
+        let encrypted = SyntheticWorkbookFactory.encryptAgile(zipData: zip, password: "sample-pw-123")
+
+        let meta = try MSOffCryptoDecryptor.inspect(encrypted)
+        XCTAssertTrue(meta.isEncrypted)
+        XCTAssertEqual(meta.scheme, .agile)
+        XCTAssertEqual(meta.keyBits, 128)
+        XCTAssertEqual(meta.hashAlgorithm, "SHA1")
+
+        XCTAssertThrowsError(try BankFileLoader.load(data: encrypted, fileName: "kakao.xlsx", password: "wrong")) { err in
+            XCTAssertEqual(err as? BankFileError, .wrongPassword)
+        }
+        XCTAssertThrowsError(try BankFileLoader.load(data: encrypted, fileName: "kakao.xlsx", password: nil)) { err in
+            XCTAssertEqual(err as? BankFileError, .passwordRequired)
+        }
+
+        let doc = try BankFileLoader.load(data: encrypted, fileName: "kakao.xlsx", password: "sample-pw-123")
+        XCTAssertEqual(doc.bank, .kakaobank)
+        XCTAssertEqual(doc.transactions.count, 2)
+        XCTAssertEqual(doc.summary.totalIncome, 50_000)
+        XCTAssertEqual(doc.summary.totalExpense, 12_500)
+        XCTAssertEqual(doc.summary.netAmount, 37_500)
+
+        let jsonStr = try BankExporter.export(document: doc, format: .json)
+        let decoded = try JSONSerialization.jsonObject(with: Data(jsonStr.utf8)) as? [String: Any]
+        XCTAssertEqual(decoded?["bank"] as? String, "kakaobank")
+
+        let csvStr = try BankExporter.export(document: doc, format: .csv)
+        XCTAssertTrue(csvStr.contains("\"아메리카노, 샷추가\""))
+
+        let yamlStr = try BankExporter.export(document: doc, format: .yaml)
+        XCTAssertTrue(yamlStr.contains("bank: kakaobank"))
+        XCTAssertTrue(yamlStr.contains("totalIncome: 50000"))
+
+        let mdStr = try BankExporter.export(document: doc, format: .md)
+        XCTAssertTrue(mdStr.contains("점심 정산 \\| 분담"))
+    }
+
+    // MARK: - TossBank Standard Encryption End-to-End
+
+    func testTossBankStandardDecryptAndAmountSignDirection() throws {
+        let rows: [[String]] = [
+            [],
+            ["", "거래 일시", "적요", "거래 유형", "거래기관", "계좌번호", "거래 금액", "거래후 잔액", "메모"],
+            ["", "2026.08.15 18:20:11", "편의점결제", "체크카드", "토스뱅크", "100012345678", "-4500", "245500", "간식"],
+            ["", "2026.09.06 08:00:00", "이자입금", "이자", "토스뱅크", "100012345678", "1200", "246700", "월이자"],
+            ["", "2026.09.07 14:10:00", "서점결제", "체크카드", "토스뱅크", "100012345678", "-28000", "218700", "개발서적"],
+        ]
+        let zip = SyntheticWorkbookFactory.makePlainXLSX(sheetName: "토스뱅크 거래내역", rows: rows)
+        let encrypted = SyntheticWorkbookFactory.encryptStandard(zipData: zip, password: "toss-secret")
+
+        let doc = try BankFileLoader.load(data: encrypted, fileName: "toss.xlsx", password: "toss-secret")
+        XCTAssertEqual(doc.bank, .tossbank)
+        XCTAssertEqual(doc.transactions.count, 3)
+        XCTAssertEqual(doc.transactions[0].direction, .expense)
+        XCTAssertEqual(doc.transactions[1].direction, .income)
+        XCTAssertEqual(doc.transactions[2].signedAmount, -28_000)
+    }
+
+    // MARK: - Legacy .xls & Raw Mode
+
+    func testLegacyBIFFXlsRejectedCleanly() {
+        let legacy = SyntheticWorkbookFactory.makeLegacyBIFFCFB()
+        XCTAssertThrowsError(try MSOffCryptoDecryptor.inspect(legacy)) { err in
+            XCTAssertEqual(err as? BankFileError, .legacyXlsUnsupported)
+        }
+    }
+
+    func testPlaintextGenericSpreadsheetRawExport() throws {
+        let rows = [["ColA", "ColB"], ["hello", "123"], ["world", "456"]]
+        let zip = SyntheticWorkbookFactory.makePlainXLSX(sheetName: "Data", rows: rows)
+        let doc = try BankFileLoader.load(data: zip, fileName: "generic.xlsx")
+        XCTAssertEqual(doc.bank, .unknown)
+        XCTAssertEqual(
+            try BankExporter.export(document: doc, format: .csv, options: .init(mode: .raw)),
+            "ColA,ColB\nhello,123\nworld,456\n"
+        )
+    }
+
+    // MARK: - Agent-First CLI Protocol & Commands
+
+    func testDescribeAndDoctorReturnSchemaV1Envelopes() throws {
+        let io = BufferCLIIO()
+        let app = CLIApp(io: io, host: MockCLIHost(password: nil))
+
+        let code = app.run(arguments: ["describe", "--json"])
+        XCTAssertEqual(code, .ok)
+        let desc = try parseJSONObject(io.stdout)
+        XCTAssertEqual(desc["schemaVersion"] as? Int, 1)
+        XCTAssertEqual(desc["ok"] as? Bool, true)
+        XCTAssertEqual(desc["command"] as? String, "describe")
+        let data = try XCTUnwrap(desc["data"] as? [String: Any])
+        XCTAssertEqual((data["supportedFormats"] as? [String])?.count, 4)
+
+        let io2 = BufferCLIIO()
+        let app2 = CLIApp(io: io2, host: MockCLIHost(password: nil))
+        XCTAssertEqual(app2.run(arguments: ["doctor"], environment: ["BANK_FILE_OUTPUT": "json"]), .ok)
+        let docObj = try parseJSONObject(io2.stdout)
+        XCTAssertEqual(docObj["ok"] as? Bool, true)
+        XCTAssertEqual(docObj["command"] as? String, "doctor")
+    }
+
+    func testCLIRejectsPlaintextPasswordWithStructuredJSONError() throws {
+        let io = BufferCLIIO()
+        let app = CLIApp(io: io, host: MockCLIHost(password: nil))
+        let code = app.run(arguments: ["convert", "a.xlsx", "--password", "secret", "--json"])
+        XCTAssertEqual(code, .usageError)
+        let obj = try parseJSONObject(io.stdout)
+        XCTAssertEqual(obj["ok"] as? Bool, false)
+        let err = try XCTUnwrap(obj["error"] as? [String: Any])
+        XCTAssertEqual(err["code"] as? String, "INSECURE_PASSWORD_ARG")
+        XCTAssertEqual(err["retryable"] as? Bool, false)
+        XCTAssertNotNil(err["hint"] as? String)
+    }
+
+    func testJSONModeNeverPromptsInteractivelyAndReturnsPasswordRequired() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let fileURL = try writeSampleTossEncrypted(to: tmp, password: "pw")
+
+        let host = MockCLIHost(password: "pw")
+        let io = BufferCLIIO()
+        let app = CLIApp(io: io, host: host)
+
+        // No --password-* flag passed, and --json implies non-interactive
+        let code = app.run(arguments: ["summary", fileURL.path, "--json"])
+        XCTAssertEqual(code, .passwordRequired)
+        XCTAssertEqual(host.lastAllowInteractive, false)
+
+        let obj = try parseJSONObject(io.stdout)
+        XCTAssertEqual(obj["ok"] as? Bool, false)
+        let err = try XCTUnwrap(obj["error"] as? [String: Any])
+        XCTAssertEqual(err["code"] as? String, "PASSWORD_REQUIRED")
+        XCTAssertEqual(err["retryable"] as? Bool, true)
+    }
+
+    func testSummaryAndQueryWithFilterSortPaginateAndRedact() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let fileURL = try writeSampleTossEncrypted(to: tmp, password: "pw")
+
+        // 1. Summary (aggregates only, zero raw rows)
+        let sumIO = BufferCLIIO()
+        let app1 = CLIApp(io: sumIO, host: MockCLIHost(password: "pw"))
+        XCTAssertEqual(app1.run(arguments: ["summary", fileURL.path, "--password-stdin", "--json"]), .ok)
+        let sumObj = try parseJSONObject(sumIO.stdout)
+        let sumData = try XCTUnwrap(sumObj["data"] as? [String: Any])
+        XCTAssertEqual(sumData["bank"] as? String, "tossbank")
+        XCTAssertNil(sumData["transactions"])
+        let monthly = try XCTUnwrap(sumData["monthly"] as? [[String: Any]])
+        XCTAssertEqual(monthly.count, 2) // 2026-08 and 2026-09
+
+        // 2. Query: expenses sorted desc by amount, limit 1, redacted
+        let qIO = BufferCLIIO()
+        let app2 = CLIApp(io: qIO, host: MockCLIHost(password: "pw"))
+        XCTAssertEqual(
+            app2.run(arguments: [
+                "query", fileURL.path, "--password-stdin",
+                "--direction", "expense",
+                "--sort", "amount", "--desc",
+                "--limit", "1", "--redact", "--json",
+            ]),
+            .ok
+        )
+        let qObj = try parseJSONObject(qIO.stdout)
+        let qData = try XCTUnwrap(qObj["data"] as? [String: Any])
+        XCTAssertEqual(qData["totalMatched"] as? Int, 2)
+        XCTAssertEqual(qData["hasMore"] as? Bool, true)
+        let txs = try XCTUnwrap(qData["transactions"] as? [[String: Any]])
+        XCTAssertEqual(txs.count, 1)
+        XCTAssertEqual(txs[0]["merchant"] as? String, "서점결제")
+        XCTAssertEqual(txs[0]["amount"] as? Int, 28_000)
+        XCTAssertEqual(txs[0]["account"] as? String, "********5678")
+        XCTAssertEqual(txs[0]["memo"] as? String, "[REDACTED]")
+    }
+
+    func testConvertAllFormatsBatchDryRunNoClobberAndForce() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let fileURL = try writeSampleTossEncrypted(to: tmp, password: "pw")
+        let outDir = tmp.appendingPathComponent("exports")
+
+        // Dry run creates nothing
+        let dryIO = BufferCLIIO()
+        let appDry = CLIApp(io: dryIO, host: MockCLIHost(password: "pw"))
+        XCTAssertEqual(
+            appDry.run(arguments: [
+                "convert", fileURL.path, "--password-stdin",
+                "--all-formats", "--out-dir", outDir.path,
+                "--dry-run", "--json",
+            ]),
+            .ok
+        )
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outDir.path))
+        let dryData = try XCTUnwrap(try parseJSONObject(dryIO.stdout)["data"] as? [String: Any])
+        XCTAssertEqual(dryData["dryRun"] as? Bool, true)
+        XCTAssertEqual((dryData["outputs"] as? [[String: Any]])?.count, 4)
+
+        // Real batch export writes all 4 formats with 0600 permissions, zero raw rows on stdout
+        let runIO = BufferCLIIO()
+        let appRun = CLIApp(io: runIO, host: MockCLIHost(password: "pw"))
+        XCTAssertEqual(
+            appRun.run(arguments: [
+                "convert", fileURL.path, "--password-stdin",
+                "--all-formats", "--out-dir", outDir.path,
+                "--json",
+            ]),
+            .ok
+        )
+        XCTAssertFalse(runIO.stdout.contains("서점결제"))
+        for ext in ["json", "csv", "yaml", "md"] {
+            let p = outDir.appendingPathComponent("toss.\(ext)").path
+            XCTAssertTrue(FileManager.default.fileExists(atPath: p))
+            let perms = (try FileManager.default.attributesOfItem(atPath: p)[.posixPermissions] as? NSNumber)?.intValue
+            XCTAssertEqual(perms, 0o600)
+        }
+
+        // Re-running without --force fails with FILE_EXISTS (exit 7)
+        let clashIO = BufferCLIIO()
+        let appClash = CLIApp(io: clashIO, host: MockCLIHost(password: "pw"))
+        XCTAssertEqual(
+            appClash.run(arguments: [
+                "convert", fileURL.path, "--password-stdin",
+                "--all-formats", "--out-dir", outDir.path,
+                "--json",
+            ]),
+            .fileExists
+        )
+        let clashErr = try XCTUnwrap(try parseJSONObject(clashIO.stdout)["error"] as? [String: Any])
+        XCTAssertEqual(clashErr["code"] as? String, "FILE_EXISTS")
+
+        // Re-running with --force succeeds
+        let forceIO = BufferCLIIO()
+        let appForce = CLIApp(io: forceIO, host: MockCLIHost(password: "pw"))
+        XCTAssertEqual(
+            appForce.run(arguments: [
+                "convert", fileURL.path, "--password-stdin",
+                "--all-formats", "--out-dir", outDir.path,
+                "--force", "--json",
+            ]),
+            .ok
+        )
+    }
+
+    func testGUIPasswordPromptRetriesOnWrongPasswordAndSavesToKeychain() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let fileURL = try writeSampleTossEncrypted(to: tmp, password: "correct-pw")
+
+        let kc = InMemoryKeychainStore()
+        // First GUI entry wrong, second entry right + saveToKeychain = true
+        let host = MockCLIHost(
+            password: nil,
+            keychain: kc,
+            guiResponses: [
+                GUIPasswordPromptResult(password: "wrong-1", saveToKeychain: false),
+                GUIPasswordPromptResult(password: "correct-pw", saveToKeychain: true),
+            ]
+        )
+        let io = BufferCLIIO()
+        let app = CLIApp(io: io, host: host)
+
+        let code = app.run(arguments: ["summary", fileURL.path, "--password-gui", "--json"])
+        XCTAssertEqual(code, .ok)
+        XCTAssertEqual(host.guiRequests.count, 2)
+        XCTAssertNil(host.guiRequests[0].errorNotice)
+        XCTAssertNotNil(host.guiRequests[1].errorNotice)
+        // Saved into Keychain under default profile
+        XCTAssertEqual(try kc.get(profile: "default"), "correct-pw")
+
+        // Next invocation can use --password-keychain with zero prompt
+        let io2 = BufferCLIIO()
+        let app2 = CLIApp(io: io2, host: host)
+        XCTAssertEqual(app2.run(arguments: ["summary", fileURL.path, "--password-keychain", "--json"]), .ok)
+        XCTAssertEqual(host.guiRequests.count, 2) // still 2, no new popup
+    }
+
+    func testGUIPasswordPromptCancelledAndNonInteractiveConflict() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let fileURL = try writeSampleTossEncrypted(to: tmp, password: "pw")
+
+        // Cancelled popup -> exit 4 PASSWORD_CANCELLED
+        let cancelIO = BufferCLIIO()
+        let appCancel = CLIApp(io: cancelIO, host: MockCLIHost(password: nil, guiResponses: [nil]))
+        XCTAssertEqual(appCancel.run(arguments: ["summary", fileURL.path, "--password-gui", "--json"]), .passwordRequired)
+        let err1 = try XCTUnwrap(try parseJSONObject(cancelIO.stdout)["error"] as? [String: Any])
+        XCTAssertEqual(err1["code"] as? String, "PASSWORD_CANCELLED")
+
+        // --non-interactive + --password-gui -> exit 2 NON_INTERACTIVE_CONFLICT
+        let conflictIO = BufferCLIIO()
+        let appConflict = CLIApp(io: conflictIO, host: MockCLIHost(password: nil))
+        XCTAssertEqual(
+            appConflict.run(arguments: ["summary", fileURL.path, "--password-gui", "--non-interactive", "--json"]),
+            .usageError
+        )
+        let err2 = try XCTUnwrap(try parseJSONObject(conflictIO.stdout)["error"] as? [String: Any])
+        XCTAssertEqual(err2["code"] as? String, "NON_INTERACTIVE_CONFLICT")
+    }
+
+    func testKeychainSubcommandsNeverLeakSecretsAndForbidGet() throws {
+        let kc = InMemoryKeychainStore()
+        let host = MockCLIHost(
+            password: nil,
+            keychain: kc,
+            guiResponses: [GUIPasswordPromptResult(password: "super-secret-99", saveToKeychain: false)]
+        )
+
+        // keychain set --profile kakao --password-gui --json
+        let setIO = BufferCLIIO()
+        let app = CLIApp(io: setIO, host: host)
+        XCTAssertEqual(app.run(arguments: ["keychain", "set", "--profile", "kakao", "--password-gui", "--json"]), .ok)
+        XCTAssertFalse(setIO.stdout.contains("super-secret-99"))
+        XCTAssertEqual(try kc.get(profile: "kakao"), "super-secret-99")
+
+        // keychain status --json
+        let stIO = BufferCLIIO()
+        let app2 = CLIApp(io: stIO, host: host)
+        XCTAssertEqual(app2.run(arguments: ["keychain", "status", "--json"]), .ok)
+        XCTAssertFalse(stIO.stdout.contains("super-secret-99"))
+        let stData = try XCTUnwrap(try parseJSONObject(stIO.stdout)["data"] as? [String: Any])
+        XCTAssertEqual(stData["profiles"] as? [String], ["kakao"])
+
+        // keychain get is strictly forbidden
+        let getIO = BufferCLIIO()
+        let app3 = CLIApp(io: getIO, host: host)
+        XCTAssertEqual(app3.run(arguments: ["keychain", "get", "--json"]), .usageError)
+        let getErr = try XCTUnwrap(try parseJSONObject(getIO.stdout)["error"] as? [String: Any])
+        XCTAssertEqual(getErr["code"] as? String, "SECRET_EXPORT_FORBIDDEN")
+
+        // keychain delete --profile kakao --json
+        let delIO = BufferCLIIO()
+        let app4 = CLIApp(io: delIO, host: host)
+        XCTAssertEqual(app4.run(arguments: ["keychain", "delete", "--profile", "kakao", "--json"]), .ok)
+        XCTAssertNil(try kc.get(profile: "kakao"))
+    }
+
+    func testAccountMetadataExtractionFromPreambleAndRedaction() throws {
+        // Test KakaoBank-style preamble (adjacent + merged gap + colon pair)
+        let kakaoRows: [[String]] = [
+            ["카카오뱅크 거래내역"],
+            ["성명", "", "홍길동", "계좌번호", "3333-01-1234567"],
+            ["상품명 : 입출금통장", "", "조회기간", "2026.08.01 ~ 2026.08.31"],
+            ["조회일시", "2026.09.01 10:20:30", "현재잔액", "1,037,500원"],
+            [],
+            ["거래일시", "구분", "거래금액", "거래 후 잔액", "거래구분", "내용", "메모"],
+            ["2026.08.29 09:15:00", "출금", "-12,500", "987,500", "체크카드", "합성커피", ""],
+        ]
+        let zip = SyntheticWorkbookFactory.makePlainXLSX(sheetName: "거래내역", rows: kakaoRows)
+        let doc = try BankFileLoader.load(data: zip, fileName: "kakao-meta.xlsx")
+
+        XCTAssertEqual(doc.bank, .kakaobank)
+        XCTAssertEqual(doc.account.statementTitle, "카카오뱅크 거래내역")
+        XCTAssertEqual(doc.account.holderName, "홍길동")
+        XCTAssertEqual(doc.account.accountNumber, "3333-01-1234567")
+        XCTAssertEqual(doc.account.accountName, "입출금통장")
+        XCTAssertEqual(doc.account.queryPeriod, "2026.08.01 ~ 2026.08.31")
+        XCTAssertEqual(doc.account.issuedAt, "2026.09.01 10:20:30")
+        XCTAssertEqual(doc.account.currentBalance, "1,037,500원")
+        XCTAssertGreaterThanOrEqual(doc.account.fields.count, 6)
+
+        // Verify exported JSON, YAML, Markdown include account metadata
+        let jsonStr = try BankExporter.export(document: doc, format: .json)
+        let jsonObj = try parseJSONObject(jsonStr)
+        let accObj = try XCTUnwrap(jsonObj["account"] as? [String: Any])
+        XCTAssertEqual(accObj["holderName"] as? String, "홍길동")
+        XCTAssertEqual(accObj["accountNumber"] as? String, "3333-01-1234567")
+
+        let yamlStr = try BankExporter.export(document: doc, format: .yaml)
+        XCTAssertTrue(yamlStr.contains("holderName: 홍길동"))
+        XCTAssertTrue(yamlStr.contains("accountNumber: 3333-01-1234567"))
+
+        let mdStr = try BankExporter.export(document: doc, format: .md)
+        XCTAssertTrue(mdStr.contains("- **예금주**: 홍길동"))
+        XCTAssertTrue(mdStr.contains("- **계좌번호**: `3333-01-1234567`"))
+
+        // Verify redaction masks holderName and accountNumber
+        let redacted = BankQueryEngine.redactAccount(doc.account)
+        XCTAssertEqual(redacted.holderName, "홍*동")
+        XCTAssertEqual(redacted.accountNumber, "****-**-***4567")
+    }
+
+    // MARK: - Helpers
+
+    private func makeTempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bankfile-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func writeSampleTossEncrypted(to dir: URL, password: String) throws -> URL {
+        let rows: [[String]] = [
+            [],
+            ["", "거래 일시", "적요", "거래 유형", "거래기관", "계좌번호", "거래 금액", "거래후 잔액", "메모"],
+            ["", "2026.08.15 18:20:11", "편의점결제", "체크카드", "토스뱅크", "100012345678", "-4500", "245500", "간식"],
+            ["", "2026.09.06 08:00:00", "이자입금", "이자", "토스뱅크", "100012345678", "1200", "246700", "월이자"],
+            ["", "2026.09.07 14:10:00", "서점결제", "체크카드", "토스뱅크", "100012345678", "-28000", "218700", "개발서적"],
+        ]
+        let zip = SyntheticWorkbookFactory.makePlainXLSX(sheetName: "토스뱅크 거래내역", rows: rows)
+        let encrypted = SyntheticWorkbookFactory.encryptStandard(zipData: zip, password: password)
+        let url = dir.appendingPathComponent("toss.xlsx")
+        try encrypted.write(to: url)
+        return url
+    }
+
+    private func parseJSONObject(_ text: String) throws -> [String: Any] {
+        let obj = try JSONSerialization.jsonObject(with: Data(text.utf8))
+        return try XCTUnwrap(obj as? [String: Any])
+    }
+}
+
+private final class InMemoryKeychainStore: PasswordKeychainStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [String: String] = [:]
+
+    func set(password: String, profile: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        storage[profile] = password
+    }
+
+    func get(profile: String) throws -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage[profile]
+    }
+
+    func exists(profile: String) throws -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage[profile] != nil
+    }
+
+    func listProfiles() throws -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage.keys.sorted()
+    }
+
+    func delete(profile: String) throws -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage.removeValue(forKey: profile) != nil
+    }
+}
+
+private final class MockCLIHost: CLIHostServices, @unchecked Sendable {
+    let password: String?
+    let keychain: any PasswordKeychainStore
+    private var guiResponses: [GUIPasswordPromptResult?]
+    var guiRequests: [GUIPasswordPromptRequest] = []
+    var lastAllowInteractive: Bool?
+
+    init(
+        password: String?,
+        keychain: any PasswordKeychainStore = InMemoryKeychainStore(),
+        guiResponses: [GUIPasswordPromptResult?] = []
+    ) {
+        self.password = password
+        self.keychain = keychain
+        self.guiResponses = guiResponses
+    }
+
+    func promptPasswordGUI(_ request: GUIPasswordPromptRequest) -> GUIPasswordPromptResult? {
+        guiRequests.append(request)
+        guard !guiResponses.isEmpty else { return nil }
+        return guiResponses.removeFirst()
+    }
+
+    func readPassword(source: PasswordSource, allowInteractive: Bool) throws -> String? {
+        lastAllowInteractive = allowInteractive
+        switch source {
+        case .interactiveTTY:
+            return allowInteractive ? password : nil
+        case .keychain(let profile):
+            return try keychain.get(profile: profile)
+        default:
+            return password
+        }
+    }
+
+    func resolveGUIAppURL() -> URL? { URL(fileURLWithPath: "/Applications/BankFile.app") }
+    func openGUIApp(filePath: String?) throws -> String { "/Applications/BankFile.app" }
+    func executablePath() -> String { "/usr/local/bin/bank-file" }
+}
