@@ -67,7 +67,7 @@ If `bank-file` is missing, stop. The plugin does not include it. Ask the user to
 
 Do not download, build, or install it yourself.
 
-Check `data.version` in the `describe --json` output. If it is below `0.2.0`, stop and ask the user to update first with the same steps: `--redact` in older versions can export unmasked data.
+Check `data.version` in the `describe --json` output. If it is below `0.3.1`, stop and ask the user to update first with the same steps: `--redact` in older versions can leave personal names unmasked.
 
 ## Step 2: Inspect Without Password
 

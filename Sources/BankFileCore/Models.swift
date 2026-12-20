@@ -433,7 +433,7 @@ public enum SecureBytes {
 public enum AppMetadata {
     public static let appName = "BankFile"
     public static let cliName = "bank-file"
-    public static let version = "0.3.0"
+    public static let version = "0.3.1"
     public static let summary = "Decrypt KakaoBank & TossBank encrypted XLSX statements locally on macOS and export to JSON, CSV, YAML, or Markdown."
     public static let author = "zeta4lab"
     public static let organization = "zeta4lab"
