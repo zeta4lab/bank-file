@@ -42,4 +42,10 @@ jobs:
           jq -e '.ok == true and .schemaVersion == 1' "$RUNNER_TEMP/describe.json"
 
       - name: Validate plugin manifests
-        run: jq -e . plugins/bank-file/plugin.json .agents/plugins/marketplace.json > /dev/null
+        run: |
+          app=$(jq -r .data.version "$RUNNER_TEMP/describe.json")
+          for manifest in plugins/bank-file/plugin.json plugins/bank-file/.claude-plugin/plugin.json; do
+            jq -e --arg v "$app" '.name == "bank-file" and .version == $v' "$manifest"
+          done
+          jq -e '.plugins[0].source == "./plugins/bank-file"' .claude-plugin/marketplace.json
+          jq -e '.plugins[0] | .source.path == "./plugins/bank-file" and (.policy.authentication | IN("ON_INSTALL", "ON_USE"))' .agents/plugins/marketplace.json

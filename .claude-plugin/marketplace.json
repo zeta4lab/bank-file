@@ -1,0 +1,14 @@
+{
+  "name": "bank-file",
+  "owner": {
+    "name": "zeta4lab"
+  },
+  "description": "macOS tools for encrypted Korean bank statements",
+  "plugins": [
+    {
+      "name": "bank-file",
+      "source": "./plugins/bank-file",
+      "description": "Decrypt, summarize, query, and convert KakaoBank and TossBank XLSX statements on macOS with the bank-file CLI and BankFile.app."
+    }
+  ]
+}
