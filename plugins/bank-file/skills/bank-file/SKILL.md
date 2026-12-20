@@ -36,8 +36,11 @@ Decryption is local, but anything a command prints enters this conversation and 
      ```
    - The dialog appears on the Mac's own screen. If the user is remote, ask them to save the password to Keychain at the Mac first.
    - Never ask for the password, a birth date, or any hint about it in chat, and never guess it.
-3. **Fallback password inputs** (only if the user names an existing secret file or environment variable):
-   - `--password-file <path>` (e.g. `0600` file), `--password-env <VAR>`.
+3. **Password file or environment variable** (when the user chooses one):
+   - `--password-file <path>`, `--password-env <VAR>`. Use it as asked; do not refuse or insist on another method.
+   - For a file, mention once that plaintext can be read by agents and kept in backups, and suggest `chmod 600` and deleting it afterwards. Then continue.
+   - Pass only the path. Never open, print, copy, or create the password file yourself.
+   - A permission notice on stderr is a warning, not a failure. Relay it and continue.
    - Plaintext `--password` / `-p` is intentionally rejected (`INSECURE_PASSWORD_ARG`).
    - There is intentionally no `keychain get` command (`SECRET_EXPORT_FORBIDDEN`).
 4. **Never dump full raw statements into context unnecessarily**:

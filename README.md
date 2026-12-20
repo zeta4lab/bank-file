@@ -14,6 +14,7 @@
   - **`--password-gui`**: CLI가 macOS 네이티브 보안 비밀번호 창(`NSSecureTextField`)을 띄워 사용자가 직접 입력 → 채팅·에이전트·로그에 비밀번호가 전혀 남지 않음 (오입력 시 최대 3회 재시도, "Keychain에 저장" 체크박스 제공)
   - **`--password-keychain` & `bank-file keychain <set|status|delete>`**: macOS Keychain(`net.zeta4.bank-file`)에 안전하게 저장·재사용 (보안상 `keychain get` 출력 명령은 의도적으로 차단)
   - 그 외 `--password-stdin`, `--password-fd <n>`, `--password-env <VAR>`, `--password-file <path>`, 대화형 TTY 숨김 입력 지원 (평문 `--password` 인자는 차단)
+  - **평문 파일 주의**: `--password-file`은 편하지만 에이전트가 파일을 열면 비밀번호가 보이고, 백업에도 남을 수 있습니다. `chmod 600`으로 제한하고 다 쓰면 지우세요. 다른 사용자가 접근할 수 있는 파일이면 경고만 표시하고 계속 진행합니다.
 - **에이전트 친화형 CLI 계약 (`ec2bar` 패턴 계승)**
   - 전역 `--json` (또는 `BANK_FILE_OUTPUT=json`): 모든 성공·오류를 `schemaVersion=1` JSON 봉투(`ok`, `command`, `data` / `error.{code,message,retryable,hint}`)로 통일
   - 자기 기술(`describe --json`), 환경 점검(`doctor --json`), 암호화 메타데이터 확인(`inspect --json`)
