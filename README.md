@@ -100,6 +100,16 @@ swift test
 
 PR과 `main` 푸시마다 GitHub Actions가 macOS 26 러너에서 테스트, 앱·CLI 릴리스 빌드, 번들 서명 확인을 실행합니다([ci.yml](./.github/workflows/ci.yml)).
 
+## 만든 사람
+
+**Kangyou Choi · [Zeta4Lab](https://zeta4.net)**
+
+Zeta4Lab은 그래프 데이터베이스, 데이터 자동화, AI 에이전트를 만드는 독립 AI·데이터 제품 연구소입니다.
+
+- [Zeta4G](https://zeta4.net): 그래프 데이터베이스
+- [ec2bar](https://github.com/zeta4lab/ec2bar): AWS EC2 인스턴스를 관리하는 macOS 메뉴 막대 앱
+- [Zeta4 Now](https://now.zeta4.net): 소식과 분석
+
 ## 라이선스
 
 Apache License 2.0 ([LICENSE](./LICENSE))
