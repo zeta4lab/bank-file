@@ -5,17 +5,21 @@ cd "${0:A:h}"
 
 INSTALL=false
 CLI_ONLY=false
+NOTARIZE=false
 for arg in "$@"; do
   case "$arg" in
     --install) INSTALL=true ;;
     --cli-only) CLI_ONLY=true ;;
+    --notarize) NOTARIZE=true ;;
     -h|--help)
-      echo "Usage: ./build.sh [--install] [--cli-only]"
+      echo "Usage: ./build.sh [--install] [--cli-only] [--notarize]"
       echo "  --install           Install /Applications/BankFile.app and symlink CLI to CLI_INSTALL_DIR/bank-file"
       echo "  --cli-only          Build only the bank-file CLI binary"
+      echo "  --notarize          Notarize and staple the app (needs a Developer ID SIGN_IDENTITY)"
       echo "Env vars:"
       echo "  CLI_INSTALL_DIR     CLI install dir (default: \$HOME/.local/bin)"
       echo "  SIGN_IDENTITY       codesign identity (default: '-' ad-hoc)"
+      echo "  NOTARY_PROFILE      notarytool keychain profile (default: zeta4lab-notary)"
       echo "  BUNDLE_ID           CFBundleIdentifier (default: net.zeta4.bank-file)"
       echo "  APP_VERSION         CFBundleShortVersionString (default: AppMetadata.version)"
       exit 0
@@ -34,12 +38,25 @@ SOURCE_VERSION="$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' Sources/Bank
 APP_VERSION="${APP_VERSION:-$SOURCE_VERSION}"
 [[ -n "$APP_VERSION" ]] || { echo "Cannot read AppMetadata.version" >&2; exit 1; }
 APP_BUILD="${APP_BUILD:-1}"
+NOTARY_PROFILE="${NOTARY_PROFILE:-zeta4lab-notary}"
+
+if [[ "$NOTARIZE" == "true" ]]; then
+  [[ "$CLI_ONLY" == "false" ]] || { echo "--notarize needs the app; drop --cli-only" >&2; exit 1; }
+  [[ "$SIGN_IDENTITY" != "-" ]] || { echo "--notarize needs SIGN_IDENTITY='Developer ID Application: ...'" >&2; exit 1; }
+fi
+
+# The app and the CLI share one identifier so that, with a real certificate, macOS treats them as
+# the same program and either can read the password the other saved, also after an update.
+SIGN_ARGS=(--force --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID")
+if [[ "$SIGN_IDENTITY" != "-" ]]; then
+  SIGN_ARGS+=(--options runtime --timestamp)
+fi
 
 if [[ "$CLI_ONLY" == "true" ]]; then
   swift build -c release --product bank-file-cli
   mkdir -p build
   cp .build/release/bank-file-cli build/bank-file
-  codesign --force --sign "$SIGN_IDENTITY" build/bank-file
+  codesign "${SIGN_ARGS[@]}" build/bank-file
   echo "built CLI: build/bank-file (signed with: $SIGN_IDENTITY)"
   if [[ "$INSTALL" == "true" ]]; then
     mkdir -p "$CLI_INSTALL_DIR"
@@ -91,9 +108,19 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-codesign --force --sign "$SIGN_IDENTITY" "$APP/Contents/MacOS/bank-file-cli"
-codesign --force --sign "$SIGN_IDENTITY" "$APP"
+codesign "${SIGN_ARGS[@]}" "$APP/Contents/MacOS/bank-file-cli"
+codesign "${SIGN_ARGS[@]}" "$APP"
 echo "built: $APP (signed with: $SIGN_IDENTITY)"
+
+if [[ "$NOTARIZE" == "true" ]]; then
+  NOTARY_ZIP="build/BankFile-notarize.zip"
+  ditto -c -k --keepParent "$APP" "$NOTARY_ZIP"
+  xcrun notarytool submit "$NOTARY_ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+  rm -f "$NOTARY_ZIP"
+  xcrun stapler staple "$APP"
+  spctl --assess --type execute --verbose "$APP"
+  echo "notarized: $APP"
+fi
 
 if [[ "$INSTALL" == "true" ]]; then
   rm -rf /Applications/BankFile.app
