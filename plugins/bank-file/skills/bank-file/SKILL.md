@@ -60,16 +60,14 @@ bank-file doctor --json
 bank-file describe --json
 ```
 
-If `bank-file` is missing, the plugin does not include it. Ask the user before installing, then build it from source (needs Swift 6.2+):
+If `bank-file` is missing, stop. The plugin does not include it. Ask the user to install the signed and notarized release (Apple Silicon, macOS 26+) by following the install steps in the plugin README, then continue when they say it is done:
 
-```zsh
-git clone https://github.com/zeta4lab/bank-file.git
-cd bank-file && ./build.sh --install
-```
+- Steps: https://github.com/zeta4lab/bank-file/blob/main/plugins/bank-file/README.md#install
+- Release: https://github.com/zeta4lab/bank-file/releases/latest
 
-This installs `/Applications/BankFile.app` and `~/.local/bin/bank-file`.
+Do not download, build, or install it yourself.
 
-Check `data.version` in the `describe --json` output. If it is below `0.2.0`, stop and ask the user to update first: `--redact` in older versions can export unmasked data.
+Check `data.version` in the `describe --json` output. If it is below `0.2.0`, stop and ask the user to update first with the same steps: `--redact` in older versions can export unmasked data.
 
 ## Step 2: Inspect Without Password
 
