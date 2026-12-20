@@ -3,12 +3,18 @@ name: bank-file
 description: >-
   Use this skill when the user wants to inspect, decrypt, summarize, query, view
   in BankFile.app, or convert encrypted KakaoBank or TossBank Excel (.xlsx) statements
-  into JSON, CSV, YAML, or Markdown using the agent-first `bank-file` Swift CLI.
+  into JSON, CSV, YAML, or Markdown. Works only on a Mac running macOS 26 or later.
 ---
 
 # BankFile — Agent-First Bank XLSX Decryptor, Query & Converter
 
 Use `bank-file` to safely decrypt, summarize, query, view, and convert KakaoBank (Agile v4.4) and TossBank (Standard v4.2) `.xlsx` statements locally on macOS.
+
+## Before You Start: Mac Only
+
+Run `uname -s` first. If it is not `Darwin`, stop and tell the user that this plugin works only in a session running on their own Mac (macOS 26+). Do not upload the statement elsewhere or write a replacement decryptor.
+
+Decryption is local, but anything a command prints enters this conversation and is sent to the AI provider. Say so before the first command that prints statement data.
 
 ## Agent Protocol & Zero-Secret Rules
 
@@ -28,12 +34,17 @@ Use `bank-file` to safely decrypt, summarize, query, view, and convert KakaoBank
      ```zsh
      bank-file keychain set --password-gui --json
      ```
-3. **Fallback password inputs** (only if user explicitly provides a secret path, env var, or password):
-   - `--password-file <path>` (e.g. `0600` file), `--password-env <VAR>`, `--password-stdin`, `--password-fd <n>`.
+   - The dialog appears on the Mac's own screen. If the user is remote, ask them to save the password to Keychain at the Mac first.
+   - Never ask for the password, a birth date, or any hint about it in chat, and never guess it.
+3. **Fallback password inputs** (only if the user names an existing secret file or environment variable):
+   - `--password-file <path>` (e.g. `0600` file), `--password-env <VAR>`.
    - Plaintext `--password` / `-p` is intentionally rejected (`INSECURE_PASSWORD_ARG`).
    - There is intentionally no `keychain get` command (`SECRET_EXPORT_FORBIDDEN`).
 4. **Never dump full raw statements into context unnecessarily**:
-   - Prefer `inspect --json` → `summary --json` (zero raw rows) → `query --json --limit 50 --redact` or `convert -o <path> --json` (writes `0600` files, returns metadata only on stdout).
+   - Prefer `inspect --json` → `summary --redact --json` (zero raw rows) → `query --json --limit 50 --redact` or `convert -o <path> --json` (writes `0600` files, returns metadata only on stdout).
+   - Pass `--redact` to every `summary` and `query`. Omit it only when the user asks for the unmasked values.
+   - `--redact` still leaves amounts, dates, and card merchants readable.
+   - Use `convert` with `-o` or `--out-dir`. Without them the whole statement is printed into the conversation.
 5. **Never log, echo, commit, or store passwords or raw transaction data** in agent memory, artifacts, or repositories.
 
 ## Step 1: Discover & Check Environment
@@ -43,11 +54,14 @@ bank-file doctor --json
 bank-file describe --json
 ```
 
-If `bank-file` is missing, install from the repository:
+If `bank-file` is missing, the plugin does not include it. Ask the user before installing, then build it from source (needs Swift 6.2+):
 
 ```zsh
-./build.sh --install
+git clone https://github.com/zeta4lab/bank-file.git
+cd bank-file && ./build.sh --install
 ```
+
+This installs `/Applications/BankFile.app` and `~/.local/bin/bank-file`. Do not use the v0.1.0 release download: its `--redact` can export unmasked data.
 
 ## Step 2: Inspect Without Password
 
@@ -61,15 +75,15 @@ bank-file inspect "<input.xlsx>" --json
 
 ```zsh
 # Using Keychain
-bank-file summary "<input.xlsx>" --password-keychain --json
+bank-file summary "<input.xlsx>" --password-keychain --redact --json
 
 # Or native macOS secure password dialog
-bank-file summary "<input.xlsx>" --password-gui --json
+bank-file summary "<input.xlsx>" --password-gui --redact --json
 ```
 
 ### B. Filtered, Paginated Query (Low-Context Inspection)
 
-Defaults to `--limit 50` with `totalMatched` and `hasMore`. Add `--redact` to mask account digits and redact memos:
+Defaults to `--limit 50` with `totalMatched` and `hasMore`. `--redact` masks account digits and transfer names and hides memos:
 
 ```zsh
 bank-file query "<input.xlsx>" --password-keychain \
@@ -113,7 +127,8 @@ bank-file open "<input.xlsx>" --json
 |---|---|---|---|
 | `0` | — | — | Success (`ok: true`) |
 | `2` | `INVALID_ARGUMENTS` / `INSECURE_PASSWORD_ARG` / `NON_INTERACTIVE_CONFLICT` / `SECRET_EXPORT_FORBIDDEN` | No | Fix flags (check `describe --json`) |
-| `3` | `WRONG_PASSWORD` | Yes | Retry with `--password-gui` or verify password |
+| `2` | `REDACTION_UNAVAILABLE` | No | Raw sheets cannot be masked. Ask the user before exporting without `--redact` |
+| `3` | `WRONG_PASSWORD` | Yes | Retry with `--password-gui` so the user can re-enter it |
 | `4` | `PASSWORD_REQUIRED` / `KEYCHAIN_ITEM_NOT_FOUND` / `PASSWORD_CANCELLED` | Yes | Use `--password-gui` or `keychain set --password-gui` |
 | `5` | `LEGACY_XLS` / `UNSUPPORTED_ENCRYPTION` | No | Ask user for `.xlsx` export |
 | `6` | `HEADER_NOT_FOUND` | Yes | Retry with `--raw` |

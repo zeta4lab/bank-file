@@ -67,9 +67,28 @@ bank-file open statement.xlsx --json
 
 ## 에이전트 플러그인 번들
 
-- 매니페스트: `plugins/bank-file/plugin.json`
-- 스킬: `plugins/bank-file/skills/bank-file/SKILL.md`
-- 마켓플레이스 인덱스: `.agents/plugins/marketplace.json`
+macOS 26 이상의 Mac에서 실행하는 에이전트 세션에서만 동작합니다. 플러그인에는 CLI가 들어 있지 않으므로 먼저 [빌드 및 설치](#빌드-및-설치)를 진행하세요.
+
+```zsh
+# Claude Code
+claude plugin marketplace add zeta4lab/bank-file
+claude plugin install bank-file@bank-file
+
+# Codex
+codex plugin marketplace add zeta4lab/bank-file
+codex plugin add bank-file@bank-file
+
+# Antigravity (저장소를 내려받은 폴더에서)
+agy plugin install ./plugins/bank-file
+```
+
+복호화는 Mac에서 하지만, 에이전트가 읽은 명령 출력은 사용 중인 AI 서비스로 전송됩니다. `--redact`를 써도 금액, 날짜, 카드 가맹점은 남습니다.
+
+| 파일 | 용도 |
+|---|---|
+| `plugins/bank-file/skills/bank-file/SKILL.md` | 세 에이전트가 함께 쓰는 스킬 |
+| `plugins/bank-file/plugin.json`, `.agents/plugins/marketplace.json` | Codex와 Antigravity용 매니페스트, Codex 마켓 |
+| `plugins/bank-file/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` | Claude Code용 매니페스트와 마켓 |
 
 ## 테스트
 
