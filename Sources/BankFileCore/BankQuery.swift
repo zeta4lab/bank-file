@@ -339,7 +339,7 @@ public enum BankQueryEngine {
             balance: tx.balance,
             transactionType: tx.transactionType,
             merchant: isMerchantPayment(tx) ? tx.merchant : maskName(tx.merchant),
-            counterparty: tx.counterparty,
+            counterparty: tx.counterparty.map { isBankName($0) ? $0 : maskName($0) },
             account: tx.account.map(maskDigits),
             memo: tx.memo != nil ? "[REDACTED]" : nil,
             sourceRow: tx.sourceRow,
@@ -353,6 +353,25 @@ public enum BankQueryEngine {
         guard let type = tx.transactionType else { return false }
         return type.contains("카드") || type.contains("이자")
     }
+
+    /// The counterparty column holds a bank name in some layouts and a person's name in others.
+    /// Only an exact match stays readable, so "홍길동 국민은행" and unlisted names are masked.
+    /// Short forms that also work as personal names ("신한", "하나") are left out on purpose.
+    private static func isBankName(_ name: String) -> Bool {
+        knownBankNames.contains(name.filter { !$0.isWhitespace }.uppercased())
+    }
+
+    private static let knownBankNames: Set<String> = [
+        "카카오뱅크", "한국카카오은행", "토스뱅크", "케이뱅크",
+        "국민은행", "KB국민은행", "신한은행", "우리은행", "하나은행", "KEB하나은행",
+        "농협", "농협은행", "NH농협", "NH농협은행", "지역농협", "농협중앙회", "농축협",
+        "기업은행", "IBK기업은행", "산업은행", "KDB산업은행", "한국산업은행", "수출입은행", "한국은행",
+        "SC은행", "SC제일은행", "제일은행", "씨티은행", "한국씨티은행",
+        "수협은행", "SH수협은행", "수협중앙회",
+        "아이엠뱅크", "IM뱅크", "대구은행", "DGB대구은행", "부산은행", "BNK부산은행",
+        "경남은행", "BNK경남은행", "광주은행", "전북은행", "제주은행",
+        "우체국", "우체국은행", "새마을금고", "MG새마을금고", "신협중앙회", "저축은행", "산림조합", "산림조합중앙회",
+    ]
 
     private static func maskDigits(_ s: String) -> String {
         let digits = s.filter(\.isNumber)

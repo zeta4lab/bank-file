@@ -442,6 +442,35 @@ final class BankFileTests: XCTestCase {
         }
     }
 
+    func testRedactMasksCounterpartyNamesButKeepsBankNamesInEveryOutput() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let fileURL = tmp.appendingPathComponent("kakao.xlsx")
+        try SyntheticWorkbookFactory.makePlainXLSX(sheetName: "거래내역", rows: [
+            ["거래일시", "구분", "거래금액", "거래 후 잔액", "거래구분", "내용", "상대방"],
+            ["2026.08.29 12:30:45", "입금", "50,000", "1,037,500", "이체", "정산", "김영희"],
+            ["2026.08.29 13:00:00", "출금", "-10,000", "1,027,500", "이체", "회비", "박철수 국민은행"],
+            ["2026.08.29 14:00:00", "출금", "-12,500", "1,015,000", "체크카드", "합성커피", "이민호"],
+            ["2026.08.29 15:00:00", "입금", "20,000", "1,035,000", "이체", "환급", "KB 국민은행"],
+            ["2026.08.29 16:00:00", "입금", "30,000", "1,065,000", "이체", "이동", "토스뱅크"],
+        ]).write(to: fileURL)
+
+        let commands = [["query", fileURL.path, "--json"]]
+            + ["json", "csv", "yaml", "md"].map { ["convert", fileURL.path, "-f", $0] }
+        for command in commands {
+            let io = BufferCLIIO()
+            let app = CLIApp(io: io, host: MockCLIHost(password: nil))
+            XCTAssertEqual(app.run(arguments: command + ["--redact"]), .ok)
+            for name in ["김영희", "박철수", "이민호"] {
+                XCTAssertFalse(io.stdout.contains(name), "\(command) leaked \(name)")
+            }
+            // Markdown has no counterparty column, so there is nothing to keep there
+            for kept in command.last == "md" ? [] : ["김*희", "KB 국민은행", "토스뱅크"] {
+                XCTAssertTrue(io.stdout.contains(kept), "\(command) is missing \(kept)")
+            }
+        }
+    }
+
     func testRedactMasksTransferNamesAndConvertMetadataMasksAccount() throws {
         let tmp = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: tmp) }
