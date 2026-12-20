@@ -79,6 +79,8 @@ bank-file open statement.xlsx --json
 swift test
 ```
 
+PR과 `main` 푸시마다 GitHub Actions가 macOS 15·26 러너에서 테스트, 앱·CLI 릴리스 빌드, 번들 서명 확인을 실행합니다([ci.yml](./.github/workflows/ci.yml)).
+
 ## 라이선스
 
 Apache License 2.0 ([LICENSE](./LICENSE))

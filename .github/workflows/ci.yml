@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test and build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          swift --version
+
+      - name: Run tests
+        run: swift test
+
+      - name: Build app bundle and CLI
+        run: ./build.sh
+
+      - name: Verify bundle
+        run: |
+          codesign --verify --deep --strict build/BankFile.app
+          plutil -lint build/BankFile.app/Contents/Info.plist
+          build/BankFile.app/Contents/MacOS/bank-file-cli describe --json > "$RUNNER_TEMP/describe.json"
+          jq -e '.ok == true and .schemaVersion == 1' "$RUNNER_TEMP/describe.json"
+
+      - name: Validate plugin manifests
+        run: jq -e . plugins/bank-file/plugin.json .agents/plugins/marketplace.json > /dev/null
