@@ -25,7 +25,7 @@
 
 ## 빌드 및 설치
 
-macOS 14+ / Swift 6 이상이 필요합니다.
+macOS 26+ / Swift 6.2 이상이 필요합니다.
 
 ```zsh
 # 앱(BankFile.app) + CLI(bank-file) 빌드 및 설치
@@ -79,7 +79,7 @@ bank-file open statement.xlsx --json
 swift test
 ```
 
-PR과 `main` 푸시마다 GitHub Actions가 macOS 15·26 러너에서 테스트, 앱·CLI 릴리스 빌드, 번들 서명 확인을 실행합니다([ci.yml](./.github/workflows/ci.yml)).
+PR과 `main` 푸시마다 GitHub Actions가 macOS 26 러너에서 테스트, 앱·CLI 릴리스 빌드, 번들 서명 확인을 실행합니다([ci.yml](./.github/workflows/ci.yml)).
 
 ## 라이선스
 
