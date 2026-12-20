@@ -39,6 +39,15 @@ macOS 26+ / Swift 6.2 이상이 필요합니다.
 ./build.sh --cli-only --install
 ```
 
+배포용은 Developer ID로 서명하고 공증합니다. 개인 키를 써야 하므로 SSH가 아닌 Mac의 터미널에서 실행하세요.
+
+```zsh
+# 처음 한 번: 공증용 로그인 정보를 Keychain에 저장
+xcrun notarytool store-credentials zeta4lab-notary --team-id <팀 ID>
+
+SIGN_IDENTITY="Developer ID Application" ./build.sh --notarize
+```
+
 ## CLI 사용 예시
 
 ```zsh
