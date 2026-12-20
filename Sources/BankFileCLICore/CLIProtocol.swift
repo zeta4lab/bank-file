@@ -252,7 +252,7 @@ public struct DescribeOutput: Codable, Sendable, Equatable {
             supportedFormats: ExportFormat.allCases.map(\.rawValue),
             passwordSources: [
                 "--password-gui (native macOS NSSecureTextField dialog; agent never sees password)",
-                "--password-keychain [--keychain-profile <name>] (macOS Keychain under net.zeta4.bank-file)",
+                "--password-keychain (macOS Keychain under net.zeta4.bank-file)",
                 "--password-stdin",
                 "--password-fd <n>",
                 "--password-env <VAR>",
@@ -318,7 +318,7 @@ public struct DescribeOutput: Codable, Sendable, Equatable {
                     mutating: false,
                     requiresPasswordIfEncrypted: true,
                     usage: "bank-file summary <file.xlsx> [FILTER & PASSWORD FLAGS] [--json]",
-                    flags: ["--bank", "--from", "--to", "--direction", "--type", "--search", "--min-amount", "--max-amount", "--password-gui", "--password-keychain", "--keychain-profile", "--password-stdin", "--password-fd", "--password-env", "--password-file", "--json"]
+                    flags: ["--bank", "--from", "--to", "--direction", "--type", "--search", "--min-amount", "--max-amount", "--password-gui", "--password-keychain", "--password-stdin", "--password-fd", "--password-env", "--password-file", "--json"]
                 ),
                 CLICommandSpec(
                     name: "query",
@@ -326,7 +326,7 @@ public struct DescribeOutput: Codable, Sendable, Equatable {
                     mutating: false,
                     requiresPasswordIfEncrypted: true,
                     usage: "bank-file query <file.xlsx> [FILTER, SORT, PAGE & PASSWORD FLAGS] [--json]",
-                    flags: ["--bank", "--from", "--to", "--direction", "--type", "--search", "--min-amount", "--max-amount", "--sort", "--desc", "--limit", "--offset", "--redact", "--password-gui", "--password-keychain", "--keychain-profile", "--password-stdin", "--password-fd", "--password-env", "--password-file", "--json"]
+                    flags: ["--bank", "--from", "--to", "--direction", "--type", "--search", "--min-amount", "--max-amount", "--sort", "--desc", "--limit", "--offset", "--redact", "--password-gui", "--password-keychain", "--password-stdin", "--password-fd", "--password-env", "--password-file", "--json"]
                 ),
                 CLICommandSpec(
                     name: "convert",
@@ -334,15 +334,15 @@ public struct DescribeOutput: Codable, Sendable, Equatable {
                     mutating: true,
                     requiresPasswordIfEncrypted: true,
                     usage: "bank-file convert <file.xlsx> [-f json|csv|yaml|md] [--formats a,b] [-o path | --out-dir dir] [--dry-run] [--force] [OPTIONS]",
-                    flags: ["-f/--format", "--formats", "--all-formats", "-o/--output", "--out-dir", "--mode", "--raw", "--bank", "--sheet", "--bom", "--force", "--dry-run", "--redact", "--from", "--to", "--direction", "--type", "--search", "--min-amount", "--max-amount", "--sort", "--desc", "--limit", "--offset", "--password-gui", "--password-keychain", "--keychain-profile", "--password-stdin", "--password-fd", "--password-env", "--password-file", "--json"]
+                    flags: ["-f/--format", "--formats", "--all-formats", "-o/--output", "--out-dir", "--mode", "--raw", "--bank", "--sheet", "--bom", "--force", "--dry-run", "--redact", "--from", "--to", "--direction", "--type", "--search", "--min-amount", "--max-amount", "--sort", "--desc", "--limit", "--offset", "--password-gui", "--password-keychain", "--password-stdin", "--password-fd", "--password-env", "--password-file", "--json"]
                 ),
                 CLICommandSpec(
                     name: "keychain",
-                    summary: "Manage macOS Keychain password entries (set, status, delete — never prints stored secrets).",
+                    summary: "Manage macOS Keychain password entries (list, set, delete — never prints stored secrets).",
                     mutating: true,
                     requiresPasswordIfEncrypted: false,
-                    usage: "bank-file keychain <set|status|delete> [--profile <name>] [--password-gui|--password-stdin|...] [--json]",
-                    flags: ["--profile", "--password-gui", "--password-stdin", "--password-fd", "--password-env", "--password-file", "--json"]
+                    usage: "bank-file keychain <list|set|delete> [--password-gui|--password-stdin|...] [--json]",
+                    flags: ["--password-gui", "--password-stdin", "--password-fd", "--password-env", "--password-file", "--json"]
                 ),
                 CLICommandSpec(
                     name: "open",

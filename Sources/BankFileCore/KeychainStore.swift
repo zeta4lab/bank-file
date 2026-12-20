@@ -14,7 +14,6 @@ public protocol PasswordKeychainStore: Sendable {
 
 public struct MacOSKeychainStore: PasswordKeychainStore {
     public static let defaultService = "net.zeta4.bank-file"
-    public static let defaultProfile = "default"
 
     public let service: String
 
@@ -22,24 +21,23 @@ public struct MacOSKeychainStore: PasswordKeychainStore {
         self.service = service
     }
 
-    public func set(password: String, profile: String = MacOSKeychainStore.defaultProfile) throws {
+    public func set(password: String, profile: String) throws {
         guard !password.isEmpty else {
             throw BankFileError.invalidArgument("빈 비밀번호는 Keychain에 저장할 수 없습니다.")
         }
-        let account = normalizeProfile(profile)
         var secretData = Data(password.utf8)
         defer { SecureBytes.zero(&secretData) }
 
         let baseQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: profile,
         ]
 
         let updateAttrs: [String: Any] = [
             kSecValueData as String: secretData,
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-            kSecAttrLabel as String: "BankFile (\(account))",
+            kSecAttrLabel as String: SavedPassword.keychainLabel(for: profile),
         ]
 
         let updateStatus = SecItemUpdate(baseQuery as CFDictionary, updateAttrs as CFDictionary)
@@ -60,12 +58,11 @@ public struct MacOSKeychainStore: PasswordKeychainStore {
         }
     }
 
-    public func get(profile: String = MacOSKeychainStore.defaultProfile) throws -> String? {
-        let account = normalizeProfile(profile)
+    public func get(profile: String) throws -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: profile,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
@@ -85,12 +82,11 @@ public struct MacOSKeychainStore: PasswordKeychainStore {
         return String(data: data, encoding: .utf8)
     }
 
-    public func exists(profile: String = MacOSKeychainStore.defaultProfile) throws -> Bool {
-        let account = normalizeProfile(profile)
+    public func exists(profile: String) throws -> Bool {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: profile,
             kSecReturnAttributes as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
@@ -125,12 +121,11 @@ public struct MacOSKeychainStore: PasswordKeychainStore {
         return items.compactMap { $0[kSecAttrAccount as String] as? String }.sorted()
     }
 
-    public func delete(profile: String = MacOSKeychainStore.defaultProfile) throws -> Bool {
-        let account = normalizeProfile(profile)
+    public func delete(profile: String) throws -> Bool {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
+            kSecAttrAccount as String: profile,
         ]
         let status = SecItemDelete(query as CFDictionary)
         if status == errSecItemNotFound {
@@ -140,11 +135,6 @@ public struct MacOSKeychainStore: PasswordKeychainStore {
             throw keychainError(status, action: "delete")
         }
         return true
-    }
-
-    private func normalizeProfile(_ raw: String) -> String {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? Self.defaultProfile : trimmed
     }
 
     private func keychainError(_ status: OSStatus, action: String) -> BankFileError {

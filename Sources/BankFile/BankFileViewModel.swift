@@ -28,7 +28,7 @@ final class BankFileViewModel {
     var pendingInspection: FileInspection?
     var showPasswordSheet = false
     var passwordError: String?
-    var hasKeychainDefault = false
+    private(set) var savedPasswordIDs: [String] = []
     var errorMessage: String?
     var statusMessage: String?
 
@@ -189,7 +189,7 @@ final class BankFileViewModel {
             if inspection.encryption.isEncrypted {
                 pendingURL = url
                 pendingInspection = inspection
-                hasKeychainDefault = (try? keychain.exists(profile: MacOSKeychainStore.defaultProfile)) ?? false
+                savedPasswordIDs = (try? keychain.listProfiles()) ?? []
                 showPasswordSheet = true
             } else {
                 try loadUnlocked(url: url, password: nil)
@@ -205,8 +205,11 @@ final class BankFileViewModel {
         do {
             try loadUnlocked(url: url, password: password)
             if saveToKeychain {
-                try? keychain.set(password: password, profile: MacOSKeychainStore.defaultProfile)
-                hasKeychainDefault = true
+                do {
+                    try keychain.set(password: password, profile: SavedPassword.id)
+                } catch {
+                    errorMessage = "파일은 열었지만 비밀번호를 저장하지 못했습니다. \(error.localizedDescription)"
+                }
             }
             showPasswordSheet = false
             pendingURL = nil
@@ -222,9 +225,11 @@ final class BankFileViewModel {
         guard let url = pendingURL else { return }
         passwordError = nil
         do {
-            guard let stored = try keychain.get(profile: MacOSKeychainStore.defaultProfile), !stored.isEmpty else {
-                passwordError = "Keychain에 저장된 기본 비밀번호가 없습니다."
-                hasKeychainDefault = false
+            guard let id = SavedPassword.current(in: savedPasswordIDs),
+                  let stored = try keychain.get(profile: id), !stored.isEmpty
+            else {
+                passwordError = "저장된 비밀번호가 없습니다."
+                savedPasswordIDs = (try? keychain.listProfiles()) ?? []
                 return
             }
             try loadUnlocked(url: url, password: stored)

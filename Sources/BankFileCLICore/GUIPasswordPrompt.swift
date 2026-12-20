@@ -8,7 +8,8 @@ public struct GUIPasswordPromptRequest: Sendable, Equatable {
     public let confirmButtonTitle: String
     public let errorNotice: String?
     public let allowSaveToKeychain: Bool
-    public let keychainProfile: String
+    /// A password is already saved, so saving replaces it.
+    public let replacesSavedPassword: Bool
 
     public init(
         title: String,
@@ -16,14 +17,14 @@ public struct GUIPasswordPromptRequest: Sendable, Equatable {
         confirmButtonTitle: String = "복호화",
         errorNotice: String? = nil,
         allowSaveToKeychain: Bool = true,
-        keychainProfile: String = MacOSKeychainStore.defaultProfile
+        replacesSavedPassword: Bool = false
     ) {
         self.title = title
         self.subtitle = subtitle
         self.confirmButtonTitle = confirmButtonTitle
         self.errorNotice = errorNotice
         self.allowSaveToKeychain = allowSaveToKeychain
-        self.keychainProfile = keychainProfile
+        self.replacesSavedPassword = replacesSavedPassword
     }
 }
 
@@ -78,7 +79,9 @@ public enum GUIPasswordPrompt {
         var saveCheckbox: NSButton?
         if request.allowSaveToKeychain {
             let cb = NSButton(
-                checkboxWithTitle: "macOS Keychain에 저장 (프로필: \(request.keychainProfile))",
+                checkboxWithTitle: request.replacesSavedPassword
+                    ? "Keychain에 저장된 기존 비밀번호 바꾸기"
+                    : "macOS Keychain에 저장",
                 target: nil,
                 action: nil
             )
