@@ -4,7 +4,8 @@ import SwiftUI
 struct PasswordSheet: View {
     let inspection: FileInspection?
     let errorMessage: String?
-    let hasKeychainDefault: Bool
+    let hasSavedPassword: Bool
+    let savingReplaces: Bool
     let onSubmit: (String, Bool) -> Void
     let onUseKeychain: () -> Void
     let onCancel: () -> Void
@@ -60,9 +61,15 @@ struct PasswordSheet: View {
                     .focused($isFieldFocused)
                     .onSubmit(submit)
 
-                Toggle("macOS Keychain에 저장 (CLI --password-keychain 연동)", isOn: $saveToKeychain)
+                Toggle("macOS Keychain에 저장 (CLI에서도 사용)", isOn: $saveToKeychain)
                     .toggleStyle(.checkbox)
                     .font(.caption)
+
+                if saveToKeychain, savingReplaces {
+                    Label("저장하면 기존에 저장된 비밀번호가 바뀝니다.", systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
             }
 
             if let errorMessage, !errorMessage.isEmpty {
@@ -72,12 +79,12 @@ struct PasswordSheet: View {
             }
 
             HStack {
-                if hasKeychainDefault {
+                if hasSavedPassword {
                     Button {
                         password = ""
                         onUseKeychain()
                     } label: {
-                        Label("Keychain으로 열기", systemImage: "key.fill")
+                        Label("저장된 비밀번호로 열기", systemImage: "key.fill")
                     }
                 }
                 Spacer()

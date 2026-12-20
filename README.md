@@ -12,7 +12,7 @@
   - 평문 `.xlsx` 자동 통과, 구형 BIFF `.xls` 명확한 오류 코드(`LEGACY_XLS`) 반환
 - **에이전트 비노출 비밀번호 입력 (macOS 네이티브)**
   - **`--password-gui`**: CLI가 macOS 네이티브 보안 비밀번호 창(`NSSecureTextField`)을 띄워 사용자가 직접 입력 → 채팅·에이전트·로그에 비밀번호가 전혀 남지 않음 (오입력 시 최대 3회 재시도, "Keychain에 저장" 체크박스 제공)
-  - **`--password-keychain` & `bank-file keychain <set|status|delete>`**: macOS Keychain(`net.zeta4.bank-file`)에 안전하게 저장·재사용 (보안상 `keychain get` 출력 명령은 의도적으로 차단)
+  - **`--password-keychain` & `bank-file keychain <list|set|delete>`**: macOS Keychain에 한 번 저장해 두고 재사용. 카카오뱅크와 토스뱅크가 같은 비밀번호를 쓰므로 항목은 하나이며, 키체인 접근 앱에는 `BankFile 생년월일(6자리)`로 보임 (보안상 `keychain get` 출력 명령은 의도적으로 차단)
   - 그 외 `--password-stdin`, `--password-fd <n>`, `--password-env <VAR>`, `--password-file <path>`, 대화형 TTY 숨김 입력 지원 (평문 `--password` 인자는 차단)
   - **평문 파일 주의**: `--password-file`은 편하지만 에이전트가 파일을 열면 비밀번호가 보이고, 백업에도 남을 수 있습니다. `chmod 600`으로 제한하고 다 쓰면 지우세요. 다른 사용자가 접근할 수 있는 파일이면 경고만 표시하고 계속 진행합니다.
 - **에이전트 친화형 CLI 계약 (`ec2bar` 패턴 계승)**
@@ -22,7 +22,8 @@
   - 안전한 변환(`convert`): 단일/4종 일괄 변환(`--all-formats --out-dir`), `--dry-run`, 덮어쓰기 방지(`--force`), `0600` 원자적 저장, 파일 저장 + `--json` 시 메타데이터만 stdout 출력
 - **macOS 데스크톱 창 GUI (`BankFile.app`)**
   - 메뉴바 상주형이 아닌 일반 데스크톱 창 앱 (드래그&드롭, `⌘O`, Finder "다음으로 열기")
-  - Keychain 저장/불러오기 연동, 네이티브 거래내역 `Table` (정렬·검색·입출금 필터·요약 바), 원본 시트 뷰어, `JSON / CSV / YAML / Markdown` 미리보기·복사·저장
+  - **저장된 비밀번호 창** (`⇧⌘K`): 추가·변경·삭제, Touch ID나 Mac 암호로 확인한 뒤 20초 동안 보기
+  - 네이티브 거래내역 `Table` (정렬·검색·입출금 필터·요약 바), 원본 시트 뷰어, `JSON / CSV / YAML / Markdown` 미리보기·복사·저장
 
 ## 빌드 및 설치
 
@@ -53,7 +54,8 @@ bank-file convert statement.xlsx --password-gui -o statement.json --json
 
 # 3. (권장) macOS Keychain에 한 번만 저장해 두고 재사용
 bank-file keychain set --password-gui --json
-bank-file keychain status --json
+bank-file keychain list      # 저장되어 있는지 조회 (비밀번호는 나오지 않음)
+bank-file keychain delete    # 삭제 (되돌릴 수 없음)
 bank-file summary statement.xlsx --password-keychain --json
 bank-file convert statement.xlsx --password-keychain --all-formats --out-dir ./out --json
 

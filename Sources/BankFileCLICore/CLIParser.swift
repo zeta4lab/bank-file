@@ -13,8 +13,8 @@ public struct GlobalOptions: Sendable, Equatable {
 
 public enum PasswordSource: Equatable, Sendable {
     case interactiveTTY
-    case guiPrompt(saveProfile: String)
-    case keychain(profile: String)
+    case guiPrompt
+    case keychain
     case stdin
     case fileDescriptor(Int32)
     case envVar(String)
@@ -22,9 +22,10 @@ public enum PasswordSource: Equatable, Sendable {
 }
 
 public enum KeychainSubcommand: Equatable, Sendable {
-    case set(profile: String, passwordSource: PasswordSource)
-    case status(profile: String?)
-    case delete(profile: String)
+    case set(passwordSource: PasswordSource)
+    case status
+    /// nil: the current entry. A name is only for entries saved by 0.2.x.
+    case delete(name: String?)
 }
 
 public struct QueryCommandOptions: Equatable, Sendable {
@@ -259,7 +260,6 @@ public enum CLIParser {
         var query = TransactionQuery(limit: isSummary ? nil : defaultQueryLimit)
         var passwordSource: PasswordSource = .interactiveTTY
         var passwordFlags = 0
-        var keychainProfile = MacOSKeychainStore.defaultProfile
         var unlimited = false
 
         var i = 0
@@ -272,7 +272,6 @@ public enum CLIParser {
                 query: &query,
                 passwordSource: &passwordSource,
                 passwordFlags: &passwordFlags,
-                keychainProfile: &keychainProfile,
                 unlimited: &unlimited
             ) {
                 i += consumed
@@ -291,7 +290,6 @@ public enum CLIParser {
         if passwordFlags > 1 {
             throw usageError("비밀번호 입력 옵션은 하나만 지정할 수 있습니다.")
         }
-        passwordSource = applyKeychainProfile(keychainProfile, to: passwordSource)
         if unlimited {
             query.limit = nil
         }
@@ -322,7 +320,6 @@ public enum CLIParser {
         var query = TransactionQuery(limit: nil)
         var passwordSource: PasswordSource = .interactiveTTY
         var passwordFlags = 0
-        var keychainProfile = MacOSKeychainStore.defaultProfile
         var unlimited = false
 
         var i = 0
@@ -335,7 +332,6 @@ public enum CLIParser {
                 query: &query,
                 passwordSource: &passwordSource,
                 passwordFlags: &passwordFlags,
-                keychainProfile: &keychainProfile,
                 unlimited: &unlimited
             ) {
                 i += consumed
@@ -424,7 +420,6 @@ public enum CLIParser {
         if passwordFlags > 1 {
             throw usageError("비밀번호 입력 옵션은 하나만 지정할 수 있습니다.")
         }
-        passwordSource = applyKeychainProfile(keychainProfile, to: passwordSource)
         if outputPath != nil && outDir != nil {
             throw usageError("-o/--output과 --out-dir는 함께 지정할 수 없습니다.")
         }
@@ -470,51 +465,34 @@ public enum CLIParser {
 
     private static func parseKeychain(_ args: [String]) throws -> CLICommand {
         guard let sub = args.first else {
-            throw usageError("keychain 하위 명령(set | status | delete)을 지정하세요.")
+            throw usageError("keychain 하위 명령(list | set | delete)을 지정하세요.")
         }
         let rest = Array(args.dropFirst())
         switch sub {
         case "status", "list":
-            var profile: String?
-            var i = 0
-            while i < rest.count {
-                switch rest[i] {
-                case "--profile", "--keychain-profile":
-                    profile = try requireValue(for: rest[i], at: i + 1, in: rest)
-                    i += 2
-                default:
-                    throw usageError("keychain status에서 지원하지 않는 옵션입니다: \(rest[i])")
-                }
+            if let extra = rest.first {
+                throw usageError("keychain \(sub)에서 지원하지 않는 옵션입니다: \(extra)")
             }
-            return .keychain(.status(profile: profile))
+            return .keychain(.status)
 
         case "delete", "remove", "rm":
-            var profile = MacOSKeychainStore.defaultProfile
-            var i = 0
-            while i < rest.count {
-                switch rest[i] {
-                case "--profile", "--keychain-profile":
-                    profile = try requireValue(for: rest[i], at: i + 1, in: rest)
-                    i += 2
-                default:
-                    throw usageError("keychain delete에서 지원하지 않는 옵션입니다: \(rest[i])")
-                }
+            if let option = rest.first(where: { $0.hasPrefix("-") }) {
+                throw usageError("keychain delete에서 지원하지 않는 옵션입니다: \(option)")
             }
-            return .keychain(.delete(profile: profile))
+            guard rest.count <= 1 else {
+                throw usageError("keychain delete는 한 번에 하나만 삭제합니다.")
+            }
+            return .keychain(.delete(name: rest.first))
 
         case "set":
-            var profile = MacOSKeychainStore.defaultProfile
             var passwordSource: PasswordSource = .interactiveTTY
             var passwordFlags = 0
             var i = 0
             while i < rest.count {
                 let arg = rest[i]
                 switch arg {
-                case "--profile", "--keychain-profile":
-                    profile = try requireValue(for: arg, at: i + 1, in: rest)
-                    i += 2
                 case "--password-gui":
-                    passwordSource = .guiPrompt(saveProfile: profile)
+                    passwordSource = .guiPrompt
                     passwordFlags += 1
                     i += 1
                 case "--password-stdin":
@@ -552,8 +530,7 @@ public enum CLIParser {
             if passwordFlags > 1 {
                 throw usageError("비밀번호 입력 옵션은 하나만 지정할 수 있습니다.")
             }
-            passwordSource = applyKeychainProfile(profile, to: passwordSource)
-            return .keychain(.set(profile: profile, passwordSource: passwordSource))
+            return .keychain(.set(passwordSource: passwordSource))
 
         case "get", "print", "show":
             throw CLIAppError(
@@ -565,18 +542,7 @@ public enum CLIParser {
             )
 
         default:
-            throw usageError("알 수 없는 keychain 하위 명령입니다: \(sub) (지원: set, status, delete)")
-        }
-    }
-
-    private static func applyKeychainProfile(_ profile: String, to source: PasswordSource) -> PasswordSource {
-        switch source {
-        case .guiPrompt:
-            return .guiPrompt(saveProfile: profile)
-        case .keychain(let existing):
-            return existing == MacOSKeychainStore.defaultProfile ? .keychain(profile: profile) : source
-        default:
-            return source
+            throw usageError("알 수 없는 keychain 하위 명령입니다: \(sub) (지원: list, set, delete)")
         }
     }
 
@@ -589,7 +555,6 @@ public enum CLIParser {
         query: inout TransactionQuery,
         passwordSource: inout PasswordSource,
         passwordFlags: inout Int,
-        keychainProfile: inout String,
         unlimited: inout Bool
     ) throws -> Int? {
         let arg = args[i]
@@ -697,27 +662,14 @@ public enum CLIParser {
             return 1
 
         case "--password-gui":
-            passwordSource = .guiPrompt(saveProfile: keychainProfile)
+            passwordSource = .guiPrompt
             passwordFlags += 1
             return 1
 
         case "--password-keychain":
-            passwordSource = .keychain(profile: keychainProfile)
+            passwordSource = .keychain
             passwordFlags += 1
             return 1
-
-        case _ where arg.hasPrefix("--password-keychain="):
-            let prof = String(arg.dropFirst("--password-keychain=".count))
-            guard !prof.isEmpty else {
-                throw usageError("--password-keychain=<profile> 뒤에 프로필 이름을 지정하세요.")
-            }
-            passwordSource = .keychain(profile: prof)
-            passwordFlags += 1
-            return 1
-
-        case "--keychain-profile":
-            keychainProfile = try requireValue(for: arg, at: i + 1, in: args)
-            return 2
 
         case "--password-stdin":
             passwordSource = .stdin
@@ -849,13 +801,14 @@ public enum HelpText {
         case "keychain":
             return """
             USAGE:
-              \(AppMetadata.cliName) keychain set [--profile <name>] [--password-gui | --password-stdin | ...] [--json]
-              \(AppMetadata.cliName) keychain status [--profile <name>] [--json]
-              \(AppMetadata.cliName) keychain delete [--profile <name>] [--json]
+              \(AppMetadata.cliName) keychain set [--password-gui | --password-stdin | ...] [--json]
+              \(AppMetadata.cliName) keychain list [--json]              저장되어 있는지 조회 (비밀번호는 나오지 않음)
+              \(AppMetadata.cliName) keychain delete [<이전 이름>] [--json]  삭제 (이름은 예전 버전에서 저장한 항목을 지울 때만)
 
-            macOS Keychain(서비스: \(MacOSKeychainStore.defaultService))에 비밀번호를 안전하게 저장·확인·삭제합니다.
+            macOS Keychain(서비스: \(MacOSKeychainStore.defaultService))에 파일 비밀번호를 `\(SavedPassword.id)` 항목 하나로 저장합니다.
+            카카오뱅크와 토스뱅크 파일에 같이 쓰며, 비밀번호 값은 BankFile 앱의 "저장된 비밀번호" 창에서 본인 확인 뒤 볼 수 있습니다.
             보안상 저장된 비밀번호를 CLI로 출력하는 get 명령은 제공하지 않으며, summary/query/convert에서
-            `--password-keychain` (또는 `--password-keychain=<profile>`)으로 내부 복호화에만 사용합니다.
+            `--password-keychain`으로 내부 복호화에만 사용합니다.
             """
         default:
             return """
@@ -872,13 +825,13 @@ public enum HelpText {
               summary <file.xlsx>      원본 행 비노출 집계 요약 (월별·유형별·총 입출금)
               query <file.xlsx>        필터·정렬·페이지네이션 거래 조회 (기본 50건, --redact 지원)
               convert <file.xlsx>      json | csv | yaml | md 변환 (단일/일괄, --dry-run, --force)
-              keychain <set|status|delete>  macOS Keychain 비밀번호 관리 (비밀번호 출력 불가)
+              keychain <list|set|delete>  macOS Keychain 비밀번호 관리 (비밀번호 출력 불가)
               open [file.xlsx]         BankFile.app macOS 표 뷰어 창 실행
               help [command]           명령별 도움말
 
             PASSWORD OPTIONS (summary / query / convert):
               --password-gui           macOS 네이티브 보안 입력창(NSSecureTextField) 팝업 (에이전트 비노출)
-              --password-keychain      macOS Keychain 저장 비밀번호 사용 (--keychain-profile <name>)
+              --password-keychain      macOS Keychain 저장 비밀번호 사용
               --password-stdin | --password-fd <n> | --password-env <VAR> | --password-file <path>
 
             GLOBAL OPTIONS:

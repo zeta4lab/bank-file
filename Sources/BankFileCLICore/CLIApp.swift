@@ -74,8 +74,8 @@ public struct LiveCLIHostServices: CLIHostServices {
             let data = try Data(contentsOf: url)
             return try decodeTrimmedPassword(data, origin: "file")
 
-        case .keychain(let profile):
-            return try keychain.get(profile: profile)
+        case .keychain:
+            return try SavedPassword.current(in: keychain.listProfiles()).flatMap { try keychain.get(profile: $0) }
 
         case .guiPrompt:
             return nil
@@ -707,32 +707,26 @@ public struct CLIApp: Sendable {
     private func runKeychain(_ sub: KeychainSubcommand, global: GlobalOptions) throws -> CLIExitCode {
         let service = MacOSKeychainStore.defaultService
         switch sub {
-        case .status(let profile):
+        case .status:
             let profiles = try host.keychain.listProfiles()
-            let configured: Bool
-            if let profile {
-                configured = try host.keychain.exists(profile: profile)
-            } else {
-                configured = !profiles.isEmpty
-            }
+            let current = SavedPassword.current(in: profiles)
             let out = KeychainStatusOutput(
                 service: service,
-                profile: profile,
-                configured: configured,
+                profile: current,
+                configured: current != nil,
                 profiles: profiles
             )
             if global.json {
                 emitSuccess(command: "keychain.status", data: out)
-            } else if let profile {
-                io.writeStdout("keychain[\(profile)]: \(configured ? "configured" : "not configured")\n")
             } else if profiles.isEmpty {
-                io.writeStdout("keychain: no profiles configured (run 'bank-file keychain set --password-gui')\n")
+                io.writeStdout("저장된 비밀번호가 없습니다. 'bank-file keychain set --password-gui'로 저장하세요.\n")
             } else {
-                io.writeStdout("keychain profiles: \(profiles.joined(separator: ", "))\n")
+                io.writeStdout(profiles.map { $0 == SavedPassword.id ? "\($0)\n" : "\($0) (이전 버전에서 저장)\n" }.joined())
             }
             return .ok
 
-        case .delete(let profile):
+        case .delete(let name):
+            let profile = name ?? SavedPassword.id
             let deleted = try host.keychain.delete(profile: profile)
             let out = KeychainDeleteOutput(service: service, profile: profile, deleted: deleted)
             if global.json {
@@ -742,7 +736,8 @@ public struct CLIApp: Sendable {
             }
             return .ok
 
-        case .set(let profile, let source):
+        case .set(let source):
+            let profile = SavedPassword.id
             let secret: String
             switch source {
             case .guiPrompt:
@@ -755,12 +750,14 @@ public struct CLIApp: Sendable {
                         hint: "Remove --non-interactive or provide password via --password-stdin / --password-env / --password-file."
                     )
                 }
+                let replaces = (try? host.keychain.exists(profile: profile)) ?? false
                 let req = GUIPasswordPromptRequest(
                     title: "BankFile — Keychain 비밀번호 저장",
-                    subtitle: "macOS Keychain (프로필: \(profile))에 저장할 엑셀 비밀번호를 입력하세요.\n에이전트·채팅·로그에는 전달되지 않습니다.",
+                    subtitle: "거래내역 파일을 여는 비밀번호(생년월일 6자리)를 입력하세요.\n에이전트·채팅·로그에는 전달되지 않습니다."
+                        + (replaces ? "\n\n이미 저장된 비밀번호가 새 값으로 바뀝니다." : ""),
                     confirmButtonTitle: "Keychain에 저장",
                     allowSaveToKeychain: false,
-                    keychainProfile: profile
+                    replacesSavedPassword: replaces
                 )
                 guard let result = host.promptPasswordGUI(req) else {
                     throw CLIAppError(
@@ -784,7 +781,7 @@ public struct CLIApp: Sendable {
                         code: "PASSWORD_REQUIRED",
                         message: "Keychain에 저장할 비밀번호가 필요합니다.",
                         retryable: true,
-                        hint: "Run 'bank-file keychain set --profile \(profile) --password-gui' or pipe via --password-stdin."
+                        hint: "Run 'bank-file keychain set --password-gui' or pipe via --password-stdin."
                     )
                 }
                 secret = read
@@ -827,7 +824,7 @@ public struct CLIApp: Sendable {
         }
 
         switch passwordSource {
-        case .guiPrompt(let saveProfile):
+        case .guiPrompt:
             if global.nonInteractive {
                 throw CLIAppError(
                     exitCode: .usageError,
@@ -845,6 +842,7 @@ public struct CLIApp: Sendable {
                 enc.hashAlgorithm,
             ].compactMap { $0 }.joined(separator: " · ")
 
+            let replaces = (try? host.keychain.exists(profile: SavedPassword.id)) ?? false
             let maxAttempts = 3
             var lastNotice: String? = nil
             for attempt in 1...maxAttempts {
@@ -854,7 +852,7 @@ public struct CLIApp: Sendable {
                     confirmButtonTitle: "복호화",
                     errorNotice: lastNotice,
                     allowSaveToKeychain: true,
-                    keychainProfile: saveProfile
+                    replacesSavedPassword: replaces
                 )
                 guard let result = host.promptPasswordGUI(req) else {
                     throw CLIAppError(
@@ -868,7 +866,11 @@ public struct CLIApp: Sendable {
                 do {
                     let doc = try BankFileLoader.load(url: url, password: result.password, bankHint: bankHint)
                     if result.saveToKeychain {
-                        try? host.keychain.set(password: result.password, profile: saveProfile)
+                        do {
+                            try host.keychain.set(password: result.password, profile: SavedPassword.id)
+                        } catch {
+                            io.writeStderr("주의: 파일은 열었지만 비밀번호를 Keychain에 저장하지 못했습니다. \(error.localizedDescription)\n")
+                        }
                     }
                     return doc
                 } catch let err as BankFileError where err == .wrongPassword {
@@ -880,14 +882,16 @@ public struct CLIApp: Sendable {
             }
             throw BankFileError.wrongPassword
 
-        case .keychain(let profile):
-            guard let stored = try host.keychain.get(profile: profile), !stored.isEmpty else {
+        case .keychain:
+            guard let id = SavedPassword.current(in: try host.keychain.listProfiles()),
+                  let stored = try host.keychain.get(profile: id), !stored.isEmpty
+            else {
                 throw CLIAppError(
                     exitCode: .passwordRequired,
                     code: "KEYCHAIN_ITEM_NOT_FOUND",
-                    message: "macOS Keychain에 저장된 비밀번호가 없습니다 (프로필: \(profile)).",
+                    message: "macOS Keychain에 저장된 비밀번호가 없습니다.",
                     retryable: true,
-                    hint: "Run 'bank-file keychain set --profile \(profile) --password-gui' or run this command with '--password-gui' and check 'Save to Keychain'."
+                    hint: "Run 'bank-file keychain set --password-gui' or run this command with '--password-gui' and check 'Save to Keychain'."
                 )
             }
             return try BankFileLoader.load(url: url, password: stored, bankHint: bankHint)

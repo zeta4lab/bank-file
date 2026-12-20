@@ -281,8 +281,7 @@ final class BankFileTests: XCTestCase {
         XCTAssertEqual(host.guiRequests.count, 2)
         XCTAssertNil(host.guiRequests[0].errorNotice)
         XCTAssertNotNil(host.guiRequests[1].errorNotice)
-        // Saved into Keychain under default profile
-        XCTAssertEqual(try kc.get(profile: "default"), "correct-pw")
+        XCTAssertEqual(try kc.get(profile: SavedPassword.id), "correct-pw")
 
         // Next invocation can use --password-keychain with zero prompt
         let io2 = BufferCLIIO()
@@ -322,12 +321,12 @@ final class BankFileTests: XCTestCase {
             guiResponses: [GUIPasswordPromptResult(password: "super-secret-99", saveToKeychain: false)]
         )
 
-        // keychain set --profile kakao --password-gui --json
+        // keychain set --password-gui --json
         let setIO = BufferCLIIO()
         let app = CLIApp(io: setIO, host: host)
-        XCTAssertEqual(app.run(arguments: ["keychain", "set", "--profile", "kakao", "--password-gui", "--json"]), .ok)
+        XCTAssertEqual(app.run(arguments: ["keychain", "set", "--password-gui", "--json"]), .ok)
         XCTAssertFalse(setIO.stdout.contains("super-secret-99"))
-        XCTAssertEqual(try kc.get(profile: "kakao"), "super-secret-99")
+        XCTAssertEqual(try kc.get(profile: SavedPassword.id), "super-secret-99")
 
         // keychain status --json
         let stIO = BufferCLIIO()
@@ -335,7 +334,7 @@ final class BankFileTests: XCTestCase {
         XCTAssertEqual(app2.run(arguments: ["keychain", "status", "--json"]), .ok)
         XCTAssertFalse(stIO.stdout.contains("super-secret-99"))
         let stData = try XCTUnwrap(try parseJSONObject(stIO.stdout)["data"] as? [String: Any])
-        XCTAssertEqual(stData["profiles"] as? [String], ["kakao"])
+        XCTAssertEqual(stData["profiles"] as? [String], [SavedPassword.id])
 
         // keychain get is strictly forbidden
         let getIO = BufferCLIIO()
@@ -344,11 +343,11 @@ final class BankFileTests: XCTestCase {
         let getErr = try XCTUnwrap(try parseJSONObject(getIO.stdout)["error"] as? [String: Any])
         XCTAssertEqual(getErr["code"] as? String, "SECRET_EXPORT_FORBIDDEN")
 
-        // keychain delete --profile kakao --json
+        // keychain delete --json
         let delIO = BufferCLIIO()
         let app4 = CLIApp(io: delIO, host: host)
-        XCTAssertEqual(app4.run(arguments: ["keychain", "delete", "--profile", "kakao", "--json"]), .ok)
-        XCTAssertNil(try kc.get(profile: "kakao"))
+        XCTAssertEqual(app4.run(arguments: ["keychain", "delete", "--json"]), .ok)
+        XCTAssertNil(try kc.get(profile: SavedPassword.id))
     }
 
     func testAccountMetadataExtractionFromPreambleAndRedaction() throws {
@@ -506,6 +505,140 @@ final class BankFileTests: XCTestCase {
         }
     }
 
+    func testOneSavedPasswordForBothBanksAndOldEntriesStillWork() throws {
+        // Passwords already saved in people's Keychains depend on these exact strings
+        XCTAssertEqual(SavedPassword.id, "생년월일(6자리)")
+        XCTAssertEqual(SavedPassword.keychainLabel(for: SavedPassword.id), "BankFile 생년월일(6자리)")
+
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let file = try writeSampleTossEncrypted(to: tmp, password: "pw").path
+        let kc = InMemoryKeychainStore()
+        let host = MockCLIHost(password: nil, keychain: kc)
+        func run(_ args: [String]) -> (CLIExitCode, String) {
+            let io = BufferCLIIO()
+            return (CLIApp(io: io, host: host).run(arguments: args), io.stdout)
+        }
+        let open = ["summary", file, "--password-keychain", "--json"]
+
+        XCTAssertEqual(run(open).0, .passwordRequired)
+        try kc.set(password: "pw", profile: "default") // saved by 0.2.x
+        XCTAssertEqual(run(open).0, .ok)
+        try kc.set(password: "stale", profile: "default")
+        try kc.set(password: "pw", profile: SavedPassword.id)
+        XCTAssertEqual(run(open).0, .ok)
+
+        XCTAssertEqual(run(["keychain", "list"]).1, "default (이전 버전에서 저장)\n생년월일(6자리)\n")
+        XCTAssertEqual(run(["keychain", "delete"]).0, .ok)
+        XCTAssertEqual(try kc.listProfiles(), ["default"])
+        XCTAssertEqual(run(["keychain", "delete", "default"]).0, .ok)
+        XCTAssertEqual(try kc.listProfiles(), [])
+
+        // Profiles are gone from the command line
+        for args in [
+            ["summary", file, "--password-keychain=kakaobank"],
+            ["summary", file, "--password-keychain", "--keychain-profile", "kakaobank"],
+            ["keychain", "set", "--profile", "kakaobank", "--password-stdin"],
+            ["keychain", "delete", "--profile", "kakaobank"],
+        ] {
+            XCTAssertEqual(run(args).0, .usageError, args.joined(separator: " "))
+        }
+    }
+
+    func testGUIPromptSaysWhenSavingReplacesAndReportsSaveFailure() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let fileURL = try writeSampleTossEncrypted(to: tmp, password: "pw-new")
+
+        for replaces in [true, false] {
+            let kc = InMemoryKeychainStore()
+            if replaces { try kc.set(password: "pw-old", profile: SavedPassword.id) }
+            kc.failsOnSet = true
+            let host = MockCLIHost(
+                password: nil,
+                keychain: kc,
+                guiResponses: [GUIPasswordPromptResult(password: "pw-new", saveToKeychain: true)]
+            )
+            let io = BufferCLIIO()
+            XCTAssertEqual(
+                CLIApp(io: io, host: host).run(arguments: ["summary", fileURL.path, "--password-gui", "--json"]),
+                .ok
+            )
+            XCTAssertEqual(host.guiRequests.first?.replacesSavedPassword, replaces)
+            XCTAssertEqual(try parseJSONObject(io.stdout)["ok"] as? Bool, true)
+            XCTAssertTrue(io.stderr.contains("저장하지 못했습니다"))
+            XCTAssertFalse(io.stderr.contains("pw-new"))
+        }
+    }
+
+    @MainActor
+    func testSavedPasswordsSaveNeedsConfirmationToReplace() throws {
+        let kc = InMemoryKeychainStore()
+        let model = SavedPasswordsModel(store: kc) { _ in true }
+        model.reload()
+        XCTAssertEqual(model.entries, [.init(id: SavedPassword.id, isSaved: false)])
+
+        // Added by the CLI after the last reload: still not overwritten
+        try kc.set(password: "cli", profile: SavedPassword.id)
+        XCTAssertEqual(model.save(password: "two", replacing: false), .alreadyExists)
+        XCTAssertEqual(try kc.get(profile: SavedPassword.id), "cli")
+        XCTAssertEqual(model.save(password: "two", replacing: true), .saved)
+        XCTAssertEqual(try kc.get(profile: SavedPassword.id), "two")
+
+        kc.failsOnSet = true
+        XCTAssertEqual(model.save(password: "three", replacing: true), .failed)
+        XCTAssertNotNil(model.errorMessage)
+
+        kc.failsOnSet = false
+        try kc.set(password: "x", profile: "default")
+        model.delete(profile: SavedPassword.id)
+        XCTAssertEqual(model.entries, [
+            .init(id: SavedPassword.id, isSaved: false),
+            .init(id: "default", isSaved: true),
+        ])
+        XCTAssertEqual(model.entries.map(\.isLegacy), [false, true])
+    }
+
+    @MainActor
+    func testSavedPasswordsRevealNeedsAuthenticationAndHidesAgain() async throws {
+        struct AuthFailed: Error {}
+        let kc = InMemoryKeychainStore()
+        try kc.set(password: "secret", profile: "kakao")
+
+        let cancelled = SavedPasswordsModel(store: kc) { _ in false }
+        await cancelled.reveal(profile: "kakao")
+        XCTAssertNil(cancelled.revealed)
+        XCTAssertNil(cancelled.errorMessage)
+
+        let failed = SavedPasswordsModel(store: kc) { _ in throw AuthFailed() }
+        await failed.reveal(profile: "kakao")
+        XCTAssertNil(failed.revealed)
+        XCTAssertNotNil(failed.errorMessage)
+
+        let model = SavedPasswordsModel(store: kc, revealDuration: .milliseconds(50)) { _ in true }
+        await model.reveal(profile: "kakao")
+        XCTAssertEqual(model.revealed?.password, "secret")
+        for _ in 0..<100 where model.revealed != nil {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNil(model.revealed)
+    }
+
+    @MainActor
+    func testSavedPasswordsStayHiddenWhenWindowClosesDuringAuthentication() async throws {
+        let kc = InMemoryKeychainStore()
+        try kc.set(password: "secret", profile: "kakao")
+        @MainActor final class WindowRef { weak var model: SavedPasswordsModel? }
+        let window = WindowRef()
+        let model = SavedPasswordsModel(store: kc) { _ in
+            window.model?.hide() // what closing the window does
+            return true
+        }
+        window.model = model
+        await model.reveal(profile: "kakao")
+        XCTAssertNil(model.revealed)
+    }
+
     // MARK: - Helpers
 
     private func makeTempDir() throws -> URL {
@@ -538,10 +671,12 @@ final class BankFileTests: XCTestCase {
 private final class InMemoryKeychainStore: PasswordKeychainStore, @unchecked Sendable {
     private let lock = NSLock()
     private var storage: [String: String] = [:]
+    var failsOnSet = false
 
     func set(password: String, profile: String) throws {
         lock.lock()
         defer { lock.unlock() }
+        if failsOnSet { throw BankFileError.corruptFile("Keychain add 실패") }
         storage[profile] = password
     }
 
@@ -598,8 +733,8 @@ private final class MockCLIHost: CLIHostServices, @unchecked Sendable {
         switch source {
         case .interactiveTTY:
             return allowInteractive ? password : nil
-        case .keychain(let profile):
-            return try keychain.get(profile: profile)
+        case .keychain:
+            return try keychain.get(profile: SavedPassword.id)
         default:
             return password
         }

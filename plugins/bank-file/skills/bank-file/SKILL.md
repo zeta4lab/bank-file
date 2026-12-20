@@ -22,11 +22,12 @@ Decryption is local, but anything a command prints enters this conversation and 
    - Every command and error returns a `schemaVersion=1` JSON envelope (`ok`, `command`, `data` or `error.{code,message,retryable,hint}`).
    - `--json` disables accidental TTY hangs so unhandled encrypted files fail fast with `PASSWORD_REQUIRED` (exit `4`).
 2. **Preferred password flow (Agent NEVER sees the password)**:
-   - First check Keychain status (returns profile names only, never secrets):
+   - First check whether a password is saved (never returns the password):
      ```zsh
-     bank-file keychain status --json
+     bank-file keychain list --json
      ```
-   - If configured → pass `--password-keychain` (or `--password-keychain=<profile>`).
+   - If `data.configured` is true → pass `--password-keychain`. One saved password, named `생년월일(6자리)`, covers both KakaoBank and TossBank. There is nothing to choose.
+   - On `WRONG_PASSWORD`, use `--password-gui`.
    - If not configured (or password differs) → pass `--password-gui`:
      - Pops up a native macOS `NSSecureTextField` dialog directly on the user's screen (with an optional "Save to Keychain" checkbox).
      - The user types the password directly into macOS; the agent never sees it.
@@ -34,6 +35,8 @@ Decryption is local, but anything a command prints enters this conversation and 
      ```zsh
      bank-file keychain set --password-gui --json
      ```
+   - The user can also add, view, change, and delete the saved password in the BankFile app: File menu → "저장된 비밀번호..." (⇧⌘K). Viewing needs Touch ID or the Mac password.
+   - Delete it only when the user asks: `bank-file keychain delete --json`. It cannot be undone.
    - The dialog appears on the Mac's own screen. If the user is remote, ask them to save the password to Keychain at the Mac first.
    - Never ask for the password, a birth date, or any hint about it in chat, and never guess it.
 3. **Password file or environment variable** (when the user chooses one):
@@ -42,7 +45,7 @@ Decryption is local, but anything a command prints enters this conversation and 
    - Pass only the path. Never open, print, copy, or create the password file yourself.
    - A permission notice on stderr is a warning, not a failure. Relay it and continue.
    - Plaintext `--password` / `-p` is intentionally rejected (`INSECURE_PASSWORD_ARG`).
-   - There is intentionally no `keychain get` command (`SECRET_EXPORT_FORBIDDEN`).
+   - There is intentionally no `keychain get` command (`SECRET_EXPORT_FORBIDDEN`). Do not read the entry with `security` or other tools either.
 4. **Never dump full raw statements into context unnecessarily**:
    - Prefer `inspect --json` → `summary --redact --json` (zero raw rows) → `query --json --limit 50 --redact` or `convert -o <path> --json` (writes `0600` files, returns metadata only on stdout).
    - Pass `--redact` to every `summary` and `query`. Omit it only when the user asks for the unmasked values.

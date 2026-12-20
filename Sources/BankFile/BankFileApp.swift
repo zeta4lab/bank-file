@@ -29,6 +29,10 @@ final class BankFileAppDelegate: NSObject, NSApplicationDelegate {
 struct BankFileApp: App {
     @NSApplicationDelegateAdaptor(BankFileAppDelegate.self) private var appDelegate
     @State private var vm = BankFileViewModel()
+    @State private var savedPasswords = SavedPasswordsModel(
+        store: MacOSKeychainStore(),
+        authenticate: confirmDeviceOwner
+    )
 
     var body: some Scene {
         WindowGroup(AppMetadata.appName) {
@@ -58,6 +62,9 @@ struct BankFileApp: App {
                 }
                 .keyboardShortcut("o", modifiers: .command)
 
+                OpenSavedPasswordsButton(title: "저장된 비밀번호...")
+                    .keyboardShortcut("k", modifiers: [.command, .shift])
+
                 Divider()
 
                 Menu("내보내기") {
@@ -78,5 +85,12 @@ struct BankFileApp: App {
                 .disabled(vm.document == nil)
             }
         }
+
+        Window("저장된 비밀번호", id: OpenSavedPasswordsButton.windowID) {
+            SavedPasswordsView(model: savedPasswords)
+        }
+        .defaultSize(width: 560, height: 380)
+        .restorationBehavior(.disabled)
+        .defaultLaunchBehavior(.suppressed)
     }
 }

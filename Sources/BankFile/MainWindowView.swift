@@ -26,6 +26,10 @@ struct MainWindowView: View {
                 .help("암호화 또는 일반 .xlsx 파일 열기 (⌘O)")
             }
 
+            ToolbarItem(placement: .navigation) {
+                OpenSavedPasswordsButton()
+            }
+
             if vm.document != nil {
                 ToolbarItem(placement: .principal) {
                     Picker("보기", selection: $vm.selectedTab) {
@@ -73,7 +77,8 @@ struct MainWindowView: View {
             PasswordSheet(
                 inspection: vm.pendingInspection,
                 errorMessage: vm.passwordError,
-                hasKeychainDefault: vm.hasKeychainDefault,
+                hasSavedPassword: SavedPassword.current(in: vm.savedPasswordIDs) != nil,
+                savingReplaces: vm.savedPasswordIDs.contains(SavedPassword.id),
                 onSubmit: { pw, save in vm.submitPassword(pw, saveToKeychain: save) },
                 onUseKeychain: { vm.unlockWithKeychain() },
                 onCancel: { vm.cancelPasswordPrompt() }
@@ -135,6 +140,9 @@ struct MainWindowView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
+
+                OpenSavedPasswordsButton()
+                    .controlSize(.large)
             }
 
             HStack(spacing: 8) {
