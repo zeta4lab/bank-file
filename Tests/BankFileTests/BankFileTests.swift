@@ -396,6 +396,95 @@ final class BankFileTests: XCTestCase {
         XCTAssertEqual(redacted.accountNumber, "****-**-***4567")
     }
 
+    // MARK: - Redaction Must Never Leak Original Cells
+
+    func testRedactRefusesRawModeInsteadOfExportingUnmaskedCells() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let toss = try writeSampleTossEncrypted(to: tmp, password: "pw")
+        let generic = tmp.appendingPathComponent("generic.xlsx")
+        try SyntheticWorkbookFactory.makePlainXLSX(
+            sheetName: "Data", rows: [["ColA", "ColB"], ["비밀값", "123"]]
+        ).write(to: generic)
+
+        // Explicit raw mode, and the implicit raw fallback for unrecognized sheets
+        for args in [
+            ["convert", toss.path, "--password-stdin", "--raw", "--redact", "--json"],
+            ["convert", generic.path, "--redact", "--json"],
+        ] {
+            let io = BufferCLIIO()
+            let app = CLIApp(io: io, host: MockCLIHost(password: "pw"))
+            XCTAssertEqual(app.run(arguments: args), .usageError)
+            let err = try XCTUnwrap(try parseJSONObject(io.stdout)["error"] as? [String: Any])
+            XCTAssertEqual(err["code"] as? String, "REDACTION_UNAVAILABLE")
+            for secret in ["100012345678", "서점결제", "비밀값"] {
+                XCTAssertFalse(io.stdout.contains(secret))
+            }
+        }
+    }
+
+    func testFilterMatchingNothingExportsNoRowsInEveryFormat() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let fileURL = try writeSampleTossEncrypted(to: tmp, password: "pw")
+
+        for format in ["json", "csv", "yaml", "md"] {
+            for extra in [[], ["--redact"]] {
+                let io = BufferCLIIO()
+                let app = CLIApp(io: io, host: MockCLIHost(password: "pw"))
+                let args = ["convert", fileURL.path, "--password-stdin", "-f", format, "--from", "2030-01-01", "--json"]
+                XCTAssertEqual(app.run(arguments: args + extra), .ok)
+                let data = try XCTUnwrap(try parseJSONObject(io.stdout)["data"] as? [String: Any])
+                XCTAssertEqual(data["mode"] as? String, "normalized")
+                XCTAssertEqual(data["rows"] as? Int, 0)
+                XCTAssertFalse(io.stdout.contains("서점결제"))
+                XCTAssertFalse(io.stdout.contains("100012345678"))
+            }
+        }
+    }
+
+    func testRedactMasksTransferNamesAndConvertMetadataMasksAccount() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let fileURL = tmp.appendingPathComponent("kakao.xlsx")
+        try SyntheticWorkbookFactory.makePlainXLSX(sheetName: "거래내역", rows: [
+            ["성명", "", "홍길동", "계좌번호", "3333-01-1234567"],
+            [],
+            ["거래일시", "구분", "거래금액", "거래 후 잔액", "거래구분", "내용", "메모"],
+            ["2026.08.29 12:30:45", "입금", "50,000", "1,037,500", "이체", "김영희", "정산"],
+            ["2026.08.29 09:15:00", "출금", "-12,500", "987,500", "체크카드", "합성커피", ""],
+        ]).write(to: fileURL)
+
+        let queryIO = BufferCLIIO()
+        XCTAssertEqual(
+            CLIApp(io: queryIO, host: MockCLIHost(password: nil))
+                .run(arguments: ["query", fileURL.path, "--redact", "--json"]),
+            .ok
+        )
+        XCTAssertFalse(queryIO.stdout.contains("김영희"))
+        XCTAssertTrue(queryIO.stdout.contains("김*희"))
+        XCTAssertTrue(queryIO.stdout.contains("합성커피"))
+
+        // The saved file keeps full data, but the metadata on stdout does not
+        let out = tmp.appendingPathComponent("out.json")
+        let convertIO = BufferCLIIO()
+        XCTAssertEqual(
+            CLIApp(io: convertIO, host: MockCLIHost(password: nil))
+                .run(arguments: ["convert", fileURL.path, "-o", out.path, "--json"]),
+            .ok
+        )
+        for secret in ["홍길동", "3333-01-1234567"] {
+            XCTAssertFalse(convertIO.stdout.contains(secret))
+            XCTAssertTrue(try String(contentsOf: out, encoding: .utf8).contains(secret))
+        }
+    }
+
+    func testWrongPasswordHintNeverSuggestsBirthDateFormat() {
+        let hint = CLIAppError.from(.wrongPassword).body.hint ?? ""
+        XCTAssertFalse(hint.contains("YYMMDD"))
+        XCTAssertTrue(hint.contains("--password-gui"))
+    }
+
     // MARK: - Helpers
 
     private func makeTempDir() throws -> URL {

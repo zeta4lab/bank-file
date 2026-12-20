@@ -203,6 +203,10 @@ public enum BankQueryEngine {
         let res = execute(document: document, query: query)
         let summary = BankSummary.compute(from: res.transactions)
         let account = query.redact ? redactAccount(document.account) : document.account
+        // Exporters fall back to raw sheets when there are no transactions. Keep that
+        // fallback for unrecognized sheets only, so a filter that matches nothing
+        // exports an empty result instead of the whole original sheet.
+        let rawSheets = document.transactions.isEmpty ? document.rawSheets : []
         return BankDocument(
             bank: document.bank,
             fileName: document.fileName,
@@ -212,7 +216,7 @@ public enum BankQueryEngine {
             headers: document.headers,
             summary: summary,
             transactions: res.transactions,
-            rawSheets: document.rawSheets,
+            rawSheets: rawSheets,
             unresolvedRows: document.unresolvedRows
         )
     }
@@ -334,13 +338,20 @@ public enum BankQueryEngine {
             signedAmount: tx.signedAmount,
             balance: tx.balance,
             transactionType: tx.transactionType,
-            merchant: tx.merchant,
+            merchant: isMerchantPayment(tx) ? tx.merchant : maskName(tx.merchant),
             counterparty: tx.counterparty,
             account: tx.account.map(maskDigits),
             memo: tx.memo != nil ? "[REDACTED]" : nil,
             sourceRow: tx.sourceRow,
             extra: tx.extra.mapValues { _ in "[REDACTED]" }
         )
+    }
+
+    /// Transfers put a person's name in the description column. Only transaction types
+    /// known to carry a business or interest label stay readable; anything else is masked.
+    private static func isMerchantPayment(_ tx: BankTransaction) -> Bool {
+        guard let type = tx.transactionType else { return false }
+        return type.contains("카드") || type.contains("이자")
     }
 
     private static func maskDigits(_ s: String) -> String {
