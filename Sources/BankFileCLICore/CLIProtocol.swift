@@ -80,7 +80,7 @@ public struct CLIAppError: Error, Sendable, Equatable {
                 code: "WRONG_PASSWORD",
                 message: error.localizedDescription,
                 retryable: true,
-                hint: "Verify the workbook password with the user (KakaoBank/TossBank typically use YYMMDD birth date or a custom export password)."
+                hint: "Ask the user to re-enter it with --password-gui. Never ask for the password or a birth date in chat."
             )
         case .legacyXlsUnsupported:
             return CLIAppError(

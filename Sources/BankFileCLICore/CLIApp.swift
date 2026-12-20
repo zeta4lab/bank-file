@@ -528,7 +528,18 @@ public struct CLIApp: Sendable {
         return .ok
     }
 
+    private static let redactionUnavailable = CLIAppError(
+        exitCode: .usageError,
+        code: "REDACTION_UNAVAILABLE",
+        message: "원본 시트는 마스킹할 수 없어 --redact와 함께 내보낼 수 없습니다.",
+        retryable: false,
+        hint: "Do not retry without --redact unless the user agrees to export unmasked raw cells."
+    )
+
     private func runConvert(_ opts: ConvertOptions, global: GlobalOptions) throws -> CLIExitCode {
+        if opts.query.redact && opts.mode == .raw {
+            throw Self.redactionUnavailable
+        }
         let rawDoc = try loadWithPassword(
             inputPath: opts.inputPath,
             bankHint: opts.bankHint,
@@ -546,6 +557,11 @@ public struct CLIApp: Sendable {
         let effectiveMode: ParseMode = (opts.mode == .normalized && doc.transactions.isEmpty && !doc.rawSheets.isEmpty)
             ? .raw
             : opts.mode
+        if opts.query.redact && effectiveMode == .raw {
+            throw Self.redactionUnavailable
+        }
+        // Command metadata reaches the agent even when the rows go to a file.
+        let maskedAccount = BankQueryEngine.redactAccount(rawDoc.account)
         let rowCount = effectiveMode == .normalized
             ? doc.transactions.count
             : (doc.rawSheets.indices.contains(opts.sheetIndex) ? doc.rawSheets[opts.sheetIndex].rows.count : 0)
@@ -611,7 +627,7 @@ public struct CLIApp: Sendable {
                 mode: effectiveMode.rawValue,
                 dryRun: opts.dryRun,
                 redacted: opts.query.redact,
-                account: doc.account,
+                account: maskedAccount,
                 summary: doc.summary,
                 unresolvedRowCount: doc.unresolvedRows.count,
                 outputs: artifacts
@@ -646,7 +662,7 @@ public struct CLIApp: Sendable {
                 mode: effectiveMode.rawValue,
                 dryRun: true,
                 redacted: opts.query.redact,
-                account: doc.account,
+                account: maskedAccount,
                 summary: doc.summary,
                 unresolvedRowCount: doc.unresolvedRows.count,
                 outputs: [

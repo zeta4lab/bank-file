@@ -802,7 +802,7 @@ public enum HelpText {
               --mode <mode>            normalized (기본) | raw (또는 --raw)
               --sheet <index>          raw 모드 시트 인덱스 (기본: 0)
               --bom                    CSV 출력 시 UTF-8 BOM 포함
-              --redact                 계좌번호 뒷 4자리 외 마스킹 및 메모/부가열 비노출
+              --redact                 예금주·계좌번호·이체 상대 이름 마스킹, 메모/부가열 비노출 (raw 모드 불가)
 
             FILTER & PASSWORD OPTIONS:
               --bank <auto|kakaobank|tossbank>
@@ -827,7 +827,7 @@ public enum HelpText {
               --sort <row|date|amount|signed_amount|balance>  --desc | --asc
               --limit <N>              최대 반환 건수 (기본: 50, 0 또는 --all 시 전체)
               --offset <N>             건너뛸 건수 (페이지네이션)
-              --redact                 계좌번호 마스킹 및 메모 비노출
+              --redact                 계좌번호·이체 상대 이름 마스킹, 메모 비노출
               --password-stdin | --password-fd <n> | --password-env <VAR> | --password-file <path>
               --json                   구조화 JSON 봉투 출력
             """
