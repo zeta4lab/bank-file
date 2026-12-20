@@ -485,6 +485,27 @@ final class BankFileTests: XCTestCase {
         XCTAssertTrue(hint.contains("--password-gui"))
     }
 
+    func testSharedPasswordFileWarnsButStillWorks() throws {
+        let tmp = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let fileURL = try writeSampleTossEncrypted(to: tmp, password: "file-secret")
+        let pwFile = tmp.appendingPathComponent("pw")
+        try Data("file-secret\n".utf8).write(to: pwFile)
+
+        for (mode, expectsNotice) in [(0o644, true), (0o600, false)] {
+            try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: pwFile.path)
+            let io = BufferCLIIO()
+            let app = CLIApp(io: io, host: LiveCLIHostServices())
+            XCTAssertEqual(
+                app.run(arguments: ["summary", fileURL.path, "--password-file", pwFile.path, "--redact", "--json"]),
+                .ok
+            )
+            XCTAssertEqual(try parseJSONObject(io.stdout)["ok"] as? Bool, true)
+            XCTAssertEqual(io.stderr.contains("chmod 600"), expectsNotice)
+            XCTAssertFalse((io.stdout + io.stderr).contains("file-secret"))
+        }
+    }
+
     // MARK: - Helpers
 
     private func makeTempDir() throws -> URL {

@@ -775,6 +775,7 @@ public struct CLIApp: Sendable {
 
             default:
                 let allowInteractive = !global.json && !global.nonInteractive
+                warnIfPasswordFileIsShared(source)
                 guard let read = try host.readPassword(source: source, allowInteractive: allowInteractive),
                       !read.isEmpty
                 else {
@@ -801,6 +802,16 @@ public struct CLIApp: Sendable {
     }
 
     // MARK: - Helpers
+
+    /// A notice only: the file is still used. It goes to stderr so `--json` stdout stays valid.
+    private func warnIfPasswordFileIsShared(_ source: PasswordSource) {
+        guard case .file(let rawPath) = source else { return }
+        let path = (rawPath as NSString).expandingTildeInPath
+        guard let mode = (try? FileManager.default.attributesOfItem(atPath: path))?[.posixPermissions] as? NSNumber,
+              mode.intValue & 0o077 != 0
+        else { return }
+        io.writeStderr("주의: 이 Mac의 다른 사용자가 비밀번호 파일에 접근할 수 있습니다. 권장: chmod 600 <비밀번호 파일>\n")
+    }
 
     private func loadWithPassword(
         inputPath: String,
@@ -883,6 +894,7 @@ public struct CLIApp: Sendable {
 
         default:
             let allowInteractive = !global.json && !global.nonInteractive
+            warnIfPasswordFileIsShared(passwordSource)
             guard let password = try host.readPassword(source: passwordSource, allowInteractive: allowInteractive),
                   !password.isEmpty
             else {
