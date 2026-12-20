@@ -17,7 +17,7 @@ for arg in "$@"; do
       echo "  CLI_INSTALL_DIR     CLI install dir (default: \$HOME/.local/bin)"
       echo "  SIGN_IDENTITY       codesign identity (default: '-' ad-hoc)"
       echo "  BUNDLE_ID           CFBundleIdentifier (default: net.zeta4.bank-file)"
-      echo "  APP_VERSION         CFBundleShortVersionString (default: 0.1.0)"
+      echo "  APP_VERSION         CFBundleShortVersionString (default: AppMetadata.version)"
       exit 0
       ;;
     *)
@@ -30,7 +30,9 @@ done
 CLI_INSTALL_DIR="${CLI_INSTALL_DIR:-$HOME/.local/bin}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 BUNDLE_ID="${BUNDLE_ID:-net.zeta4.bank-file}"
-APP_VERSION="${APP_VERSION:-0.1.0}"
+SOURCE_VERSION="$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' Sources/BankFileCore/Models.swift)"
+APP_VERSION="${APP_VERSION:-$SOURCE_VERSION}"
+[[ -n "$APP_VERSION" ]] || { echo "Cannot read AppMetadata.version" >&2; exit 1; }
 APP_BUILD="${APP_BUILD:-1}"
 
 if [[ "$CLI_ONLY" == "true" ]]; then

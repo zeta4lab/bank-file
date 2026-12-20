@@ -44,6 +44,7 @@ jobs:
       - name: Validate plugin manifests
         run: |
           app=$(jq -r .data.version "$RUNNER_TEMP/describe.json")
+          test "$(plutil -extract CFBundleShortVersionString raw build/BankFile.app/Contents/Info.plist)" = "$app"
           for manifest in plugins/bank-file/plugin.json plugins/bank-file/.claude-plugin/plugin.json; do
             jq -e --arg v "$app" '.name == "bank-file" and .version == $v' "$manifest"
           done
