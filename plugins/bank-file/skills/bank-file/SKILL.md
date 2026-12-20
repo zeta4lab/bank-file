@@ -61,7 +61,9 @@ git clone https://github.com/zeta4lab/bank-file.git
 cd bank-file && ./build.sh --install
 ```
 
-This installs `/Applications/BankFile.app` and `~/.local/bin/bank-file`. Do not use the v0.1.0 release download: its `--redact` can export unmasked data.
+This installs `/Applications/BankFile.app` and `~/.local/bin/bank-file`.
+
+Check `data.version` in the `describe --json` output. If it is below `0.2.0`, stop and ask the user to update first: `--redact` in older versions can export unmasked data.
 
 ## Step 2: Inspect Without Password
 
