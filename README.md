@@ -25,7 +25,21 @@
   - **저장된 비밀번호 창** (`⇧⌘K`): 추가·변경·삭제, Touch ID나 Mac 암호로 확인한 뒤 20초 동안 보기
   - 네이티브 거래내역 `Table` (정렬·검색·입출금 필터·요약 바), 원본 시트 뷰어, `JSON / CSV / YAML / Markdown` 미리보기·복사·저장
 
-## 빌드 및 설치
+## 설치
+
+Apple Silicon Mac과 macOS 26 이상이 필요합니다. [최신 릴리스](https://github.com/zeta4lab/bank-file/releases/latest)에서 zip과 `SHA256SUMS.txt`를 빈 폴더에 받은 뒤, 그 폴더에서 실행하세요. v0.3.0부터 Apple Developer ID로 서명하고 공증했습니다.
+
+```zsh
+shasum -a 256 -c SHA256SUMS.txt
+ditto -x -k bank-file-v*-macos-arm64.zip .
+mv BankFile.app /Applications/
+mkdir -p ~/.local/bin
+ln -sf /Applications/BankFile.app/Contents/MacOS/bank-file-cli ~/.local/bin/bank-file
+```
+
+기존 버전이 있으면 `/Applications/BankFile.app`을 먼저 지우세요. `bank-file`을 찾지 못하면 `~/.local/bin`을 `PATH`에 추가하세요.
+
+## 소스에서 빌드
 
 macOS 26+ / Swift 6.2 이상이 필요합니다.
 
@@ -79,7 +93,7 @@ bank-file open statement.xlsx --json
 
 ## 에이전트 플러그인 번들
 
-macOS 26 이상의 Mac에서 실행하는 에이전트 세션에서만 동작합니다. 플러그인에는 CLI가 들어 있지 않으므로 먼저 [빌드 및 설치](#빌드-및-설치)를 진행하세요.
+macOS 26 이상의 Mac에서 실행하는 에이전트 세션에서만 동작합니다. 플러그인에는 CLI가 들어 있지 않으므로 먼저 [앱과 CLI를 설치](#설치)하세요.
 
 ```zsh
 # Claude Code
@@ -94,11 +108,12 @@ codex plugin add bank-file@bank-file
 agy plugin install ./plugins/bank-file
 ```
 
-복호화는 Mac에서 하지만, 에이전트가 읽은 명령 출력은 사용 중인 AI 서비스로 전송됩니다. `--redact`를 써도 금액, 날짜, 카드 가맹점은 남습니다.
+복호화는 Mac에서 하지만, 에이전트가 읽은 명령 출력은 사용 중인 AI 서비스로 전송됩니다. `--redact`를 써도 금액, 날짜, 카드 가맹점은 남습니다. 자세한 내용은 [개인정보 안내](./plugins/bank-file/PRIVACY.md)를 보세요.
 
 | 파일 | 용도 |
 |---|---|
 | `plugins/bank-file/skills/bank-file/SKILL.md` | 세 에이전트가 함께 쓰는 스킬 |
+| `plugins/bank-file/README.md`, `plugins/bank-file/PRIVACY.md` | 플러그인 소개와 개인정보 안내 |
 | `plugins/bank-file/plugin.json`, `.agents/plugins/marketplace.json` | Codex와 Antigravity용 매니페스트, Codex 마켓 |
 | `plugins/bank-file/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json` | Claude Code용 매니페스트와 마켓 |
 
