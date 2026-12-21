@@ -23,7 +23,30 @@ public struct LiveCLIHostServices: CLIHostServices {
     }
 
     public func executablePath() -> String {
-        URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().path
+        Self.resolveExecutablePath(
+            kernelPath: Self.kernelExecutablePath(),
+            argv0: CommandLine.arguments[0],
+            currentDirectory: FileManager.default.currentDirectoryPath
+        )
+    }
+
+    /// Prefers the path the kernel reports for this process. `argv[0]` is only a
+    /// fallback: when a shell finds the CLI on PATH it is a bare name such as
+    /// `bank-file`, which must not be joined to the current directory.
+    public static func resolveExecutablePath(kernelPath: String?, argv0: String, currentDirectory: String) -> String {
+        if let kernelPath, kernelPath.hasPrefix("/") {
+            return URL(fileURLWithPath: kernelPath).resolvingSymlinksInPath().path
+        }
+        guard argv0.contains("/") else { return argv0 }
+        let base = URL(fileURLWithPath: currentDirectory, isDirectory: true)
+        return URL(fileURLWithPath: argv0, relativeTo: base).standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
+    private static func kernelExecutablePath() -> String? {
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        guard proc_pidpath(getpid(), &buffer, UInt32(buffer.count)) > 0 else { return nil }
+        let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     public func resolveGUIAppURL() -> URL? {

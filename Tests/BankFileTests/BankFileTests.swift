@@ -370,6 +370,40 @@ final class BankFileTests: XCTestCase {
         XCTAssertFalse(hint.contains(".xlsx"), "Keychain failures must not point at the statement file")
     }
 
+    func testExecutablePathIgnoresCurrentDirectoryForBareCommandName() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bank-file-exe-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let real = dir.appendingPathComponent("bank-file-cli")
+        FileManager.default.createFile(atPath: real.path, contents: Data())
+        let link = dir.appendingPathComponent("bank-file")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        let realPath = real.resolvingSymlinksInPath().path
+
+        // Run from PATH: argv[0] is a bare name; the kernel path wins and the link is resolved.
+        XCTAssertEqual(
+            LiveCLIHostServices.resolveExecutablePath(kernelPath: link.path, argv0: "bank-file", currentDirectory: "/Users/someone"),
+            realPath
+        )
+        // Without a kernel path a bare name stays as it is, not "<cwd>/bank-file".
+        XCTAssertEqual(
+            LiveCLIHostServices.resolveExecutablePath(kernelPath: nil, argv0: "bank-file", currentDirectory: "/Users/someone"),
+            "bank-file"
+        )
+        // A relative path with a slash is still resolved against the current directory.
+        XCTAssertEqual(
+            LiveCLIHostServices.resolveExecutablePath(kernelPath: nil, argv0: "./bank-file", currentDirectory: dir.path),
+            realPath
+        )
+    }
+
+    func testLiveExecutablePathIsTheRunningBinary() {
+        let path = LiveCLIHostServices().executablePath()
+        XCTAssertTrue(path.hasPrefix("/"), path)
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: path), path)
+    }
+
     func testAboutJSONAddsKoreanSummaryPrivacyAndRequirements() throws {
         let io = BufferCLIIO()
         let app = CLIApp(io: io, host: MockCLIHost(password: nil))
