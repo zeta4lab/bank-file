@@ -132,6 +132,7 @@ bank-file open "<input.xlsx>" --json
 | Exit | Error Code | Retryable | Agent Action |
 |---|---|---|---|
 | `0` | — | — | Success (`ok: true`) |
+| `1` | `KEYCHAIN_ERROR` | No | macOS Keychain refused the operation; the statement file is fine. Ask the user to manage the entry in BankFile.app (저장된 비밀번호) |
 | `2` | `INVALID_ARGUMENTS` / `INSECURE_PASSWORD_ARG` / `NON_INTERACTIVE_CONFLICT` / `SECRET_EXPORT_FORBIDDEN` | No | Fix flags (check `describe --json`) |
 | `2` | `REDACTION_UNAVAILABLE` | No | Raw sheets cannot be masked. Ask the user before exporting without `--redact` |
 | `3` | `WRONG_PASSWORD` | Yes | Retry with `--password-gui` so the user can re-enter it |

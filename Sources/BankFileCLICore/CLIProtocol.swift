@@ -130,6 +130,14 @@ public struct CLIAppError: Error, Sendable, Equatable {
                 retryable: false,
                 hint: "Run 'bank-file describe --json' or 'bank-file help' for valid options."
             )
+        case .keychain:
+            return CLIAppError(
+                exitCode: .runtimeError,
+                code: "KEYCHAIN_ERROR",
+                message: error.localizedDescription,
+                retryable: false,
+                hint: "macOS Keychain refused the operation. The statement file is not the cause. Run 'bank-file doctor', or manage the entry in BankFile.app (저장된 비밀번호)."
+            )
         }
     }
 }

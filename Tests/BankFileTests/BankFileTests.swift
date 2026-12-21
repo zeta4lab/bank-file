@@ -1,6 +1,7 @@
 import BankFileCLICore
 import BankFileCore
 import Foundation
+import Security
 import XCTest
 
 final class BankFileTests: XCTestCase {
@@ -348,6 +349,25 @@ final class BankFileTests: XCTestCase {
         let app4 = CLIApp(io: delIO, host: host)
         XCTAssertEqual(app4.run(arguments: ["keychain", "delete", "--json"]), .ok)
         XCTAssertNil(try kc.get(profile: SavedPassword.id))
+    }
+
+    func testKeychainStatusErrorsAreKeychainErrorsNotCorruptFile() {
+        let error = MacOSKeychainStore.error(for: errSecInvalidOwnerEdit, action: "delete")
+        XCTAssertEqual(error.code, "keychain_error")
+        XCTAssertTrue(error.localizedDescription.contains("Keychain delete"))
+    }
+
+    func testKeychainDeleteFailureIsReportedAsKeychainError() throws {
+        let kc = InMemoryKeychainStore()
+        try kc.set(password: "test-pw", profile: SavedPassword.id)
+        kc.failsOnDelete = true
+        let io = BufferCLIIO()
+        let app = CLIApp(io: io, host: MockCLIHost(password: nil, keychain: kc))
+        XCTAssertEqual(app.run(arguments: ["keychain", "delete", "--json"]), .runtimeError)
+        let err = try XCTUnwrap(try parseJSONObject(io.stdout)["error"] as? [String: Any])
+        XCTAssertEqual(err["code"] as? String, "KEYCHAIN_ERROR")
+        let hint = try XCTUnwrap(err["hint"] as? String)
+        XCTAssertFalse(hint.contains(".xlsx"), "Keychain failures must not point at the statement file")
     }
 
     func testAccountMetadataExtractionFromPreambleAndRedaction() throws {
@@ -701,11 +721,12 @@ private final class InMemoryKeychainStore: PasswordKeychainStore, @unchecked Sen
     private let lock = NSLock()
     private var storage: [String: String] = [:]
     var failsOnSet = false
+    var failsOnDelete = false
 
     func set(password: String, profile: String) throws {
         lock.lock()
         defer { lock.unlock() }
-        if failsOnSet { throw BankFileError.corruptFile("Keychain add 실패") }
+        if failsOnSet { throw BankFileError.keychain("Keychain add 실패") }
         storage[profile] = password
     }
 
@@ -730,6 +751,7 @@ private final class InMemoryKeychainStore: PasswordKeychainStore, @unchecked Sen
     func delete(profile: String) throws -> Bool {
         lock.lock()
         defer { lock.unlock() }
+        if failsOnDelete { throw BankFileError.keychain("Keychain delete 실패") }
         return storage.removeValue(forKey: profile) != nil
     }
 }
