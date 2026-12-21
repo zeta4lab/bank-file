@@ -370,6 +370,44 @@ final class BankFileTests: XCTestCase {
         XCTAssertFalse(hint.contains(".xlsx"), "Keychain failures must not point at the statement file")
     }
 
+    func testAboutJSONAddsKoreanSummaryPrivacyAndRequirements() throws {
+        let io = BufferCLIIO()
+        let app = CLIApp(io: io, host: MockCLIHost(password: nil))
+        XCTAssertEqual(app.run(arguments: ["about", "--json"]), .ok)
+        let data = try XCTUnwrap(try parseJSONObject(io.stdout)["data"] as? [String: Any])
+
+        // Existing fields stay as they were.
+        XCTAssertEqual(data["name"] as? String, "bank-file")
+        XCTAssertEqual(data["summary"] as? String, AppMetadata.summary)
+
+        XCTAssertEqual(data["summaryKo"] as? String, AppMetadata.summaryKo)
+
+        let privacy = try XCTUnwrap(data["privacy"] as? [String: Any])
+        XCTAssertEqual(privacy["networkRequests"] as? Bool, false)
+        XCTAssertEqual(privacy["telemetry"] as? Bool, false)
+        XCTAssertEqual(privacy["keychainService"] as? String, MacOSKeychainStore.defaultService)
+        XCTAssertEqual(privacy["policyURL"] as? String, AppMetadata.privacyURL)
+
+        let requirements = try XCTUnwrap(data["requirements"] as? [String: Any])
+        XCTAssertEqual(requirements["minimumMacOS"] as? String, "26.0")
+        XCTAssertEqual(requirements["supportedBanks"] as? [String], ["kakaobank", "tossbank"])
+        XCTAssertEqual(requirements["inputFormat"] as? String, "xlsx")
+        XCTAssertNotNil(requirements["architecture"] as? String)
+    }
+
+    func testAboutTextShowsKoreanSummaryPrivacyAndRequirements() {
+        let io = BufferCLIIO()
+        let app = CLIApp(io: io, host: MockCLIHost(password: nil))
+        XCTAssertEqual(app.run(arguments: ["about"]), .ok)
+        let text = io.stdout
+        XCTAssertTrue(text.contains(AppMetadata.summaryKo))
+        XCTAssertTrue(text.contains("macOS 26 이상"))
+        XCTAssertTrue(text.contains("카카오뱅크, 토스뱅크"))
+        XCTAssertTrue(text.contains("네트워크"))
+        XCTAssertTrue(text.contains(MacOSKeychainStore.defaultService))
+        XCTAssertTrue(text.contains(AppMetadata.privacyURL))
+    }
+
     func testAccountMetadataExtractionFromPreambleAndRedaction() throws {
         // Test KakaoBank-style preamble (adjacent + merged gap + colon pair)
         let kakaoRows: [[String]] = [

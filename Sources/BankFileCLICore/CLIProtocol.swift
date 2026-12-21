@@ -306,7 +306,7 @@ public struct DescribeOutput: Codable, Sendable, Equatable {
                 ),
                 CLICommandSpec(
                     name: "about",
-                    summary: "Show version, license, repository, and runtime metadata.",
+                    summary: "Show version, requirements, privacy, license, repository, and runtime metadata.",
                     mutating: false,
                     requiresPasswordIfEncrypted: false,
                     usage: "bank-file about [--json]",
