@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "bank-file",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Decrypts KakaoBank and TossBank password-protected XLSX statements on macOS and converts them to JSON, CSV, YAML, or Markdown via the bank-file CLI and BankFile.app.",
   "author": {
     "name": "zeta4lab"

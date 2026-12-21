@@ -1,7 +1,7 @@
 {
   "name": "bank-file",
   "displayName": "BankFile",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Decrypt, summarize, query, and convert KakaoBank and TossBank XLSX statements on macOS with the bank-file CLI and BankFile.app.",
   "author": {
     "name": "zeta4lab"
