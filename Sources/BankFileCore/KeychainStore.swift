@@ -131,14 +131,50 @@ public struct MacOSKeychainStore: PasswordKeychainStore {
         if status == errSecItemNotFound {
             return false
         }
+        if status == errSecInvalidOwnerEdit {
+            return try deleteItemsOwnedByAnotherExecutable(matching: query)
+        }
         guard status == errSecSuccess else {
             throw keychainError(status, action: "delete")
         }
         return true
     }
 
-    private func keychainError(_ status: OSStatus, action: String) -> BankFileError {
+    /// In the file-based login keychain, `SecItemDelete` succeeds only for the executable that
+    /// created the item. BankFile.app and `bank-file-cli` are separate executables, so the
+    /// other one gets `errSecInvalidOwnerEdit` even though it may read and update the item.
+    /// `SecKeychainItemDelete` on a reference to the same item is not limited that way.
+    private func deleteItemsOwnedByAnotherExecutable(matching query: [String: Any]) throws -> Bool {
+        var refQuery = query
+        refQuery[kSecReturnRef as String] = true
+        refQuery[kSecMatchLimit as String] = kSecMatchLimitAll
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(refQuery as CFDictionary, &result)
+        if status == errSecItemNotFound {
+            return false
+        }
+        guard status == errSecSuccess else {
+            throw keychainError(status, action: "delete")
+        }
+        let items = (result as? [AnyObject]) ?? []
+        for item in items {
+            // Deprecated since macOS 10.10, but it is the only call that deletes another
+            // executable's item in the file-based keychain without a prompt.
+            let deleteStatus = SecKeychainItemDelete(item as! SecKeychainItem)
+            guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else {
+                throw keychainError(deleteStatus, action: "delete")
+            }
+        }
+        return !items.isEmpty
+    }
+
+    /// Maps a Keychain `OSStatus` to the error BankFile reports.
+    public static func error(for status: OSStatus, action: String) -> BankFileError {
         let detail = (SecCopyErrorMessageString(status, nil) as String?) ?? "OSStatus \(status)"
-        return .corruptFile("Keychain \(action) 실패: \(detail)")
+        return .keychain("Keychain \(action) 실패: \(detail)")
+    }
+
+    private func keychainError(_ status: OSStatus, action: String) -> BankFileError {
+        Self.error(for: status, action: action)
     }
 }

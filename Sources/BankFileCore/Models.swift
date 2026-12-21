@@ -364,6 +364,7 @@ public enum BankFileError: Error, LocalizedError, Equatable, Sendable {
     case unsafeArchive(String)
     case headerNotFound
     case invalidArgument(String)
+    case keychain(String)
 
     public var code: String {
         switch self {
@@ -377,6 +378,7 @@ public enum BankFileError: Error, LocalizedError, Equatable, Sendable {
         case .unsafeArchive: return "unsafe_archive"
         case .headerNotFound: return "header_not_found"
         case .invalidArgument: return "invalid_argument"
+        case .keychain: return "keychain_error"
         }
     }
 
@@ -402,6 +404,8 @@ public enum BankFileError: Error, LocalizedError, Equatable, Sendable {
             return "지원하는 은행 거래내역 헤더를 찾을 수 없습니다."
         case .invalidArgument(let detail):
             return detail
+        case .keychain(let detail):
+            return "macOS Keychain 작업에 실패했습니다: \(detail)"
         }
     }
 }
