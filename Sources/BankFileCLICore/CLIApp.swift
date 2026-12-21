@@ -164,6 +164,23 @@ private struct AboutOutput: Encodable, Sendable {
     let license: String
     let cliPath: String
     let guiAppPath: String?
+    let summaryKo: String
+    let privacy: AboutPrivacy
+    let requirements: AboutRequirements
+}
+
+private struct AboutPrivacy: Encodable, Sendable {
+    let networkRequests: Bool
+    let telemetry: Bool
+    let keychainService: String
+    let policyURL: String
+}
+
+private struct AboutRequirements: Encodable, Sendable {
+    let minimumMacOS: String
+    let architecture: String
+    let supportedBanks: [String]
+    let inputFormat: String
 }
 
 private struct DoctorCheck: Encodable, Sendable {
@@ -332,14 +349,40 @@ public struct CLIApp: Sendable {
                 repository: AppMetadata.repositoryURL,
                 license: AppMetadata.license,
                 cliPath: host.executablePath(),
-                guiAppPath: host.resolveGUIAppURL()?.path
+                guiAppPath: host.resolveGUIAppURL()?.path,
+                summaryKo: AppMetadata.summaryKo,
+                privacy: AboutPrivacy(
+                    networkRequests: false,
+                    telemetry: false,
+                    keychainService: MacOSKeychainStore.defaultService,
+                    policyURL: AppMetadata.privacyURL
+                ),
+                requirements: AboutRequirements(
+                    minimumMacOS: AppMetadata.minimumMacOS,
+                    architecture: AppMetadata.architecture,
+                    supportedBanks: AppMetadata.supportedBanks.map(\.rawValue),
+                    inputFormat: "xlsx"
+                )
             )
             if opts.json {
                 emitSuccess(command: "about", data: out)
             } else {
+                let macOSMajor = AppMetadata.minimumMacOS.split(separator: ".").first.map(String.init) ?? AppMetadata.minimumMacOS
+                let banks = AppMetadata.supportedBanks.map(\.displayName).joined(separator: ", ")
                 io.writeStdout("""
                 \(out.name) \(out.version)
+                \(out.summaryKo)
                 \(out.summary)
+
+                요구사항
+                  - macOS \(macOSMajor) 이상, \(out.requirements.architecture)
+                  - 지원 은행: \(banks) (암호화된 .xlsx 거래내역)
+
+                개인정보
+                  - 네트워크 요청, 분석, 원격 수집이 없습니다. 거래내역은 이 맥 안에서만 열고 복호화합니다.
+                  - 비밀번호는 저장을 선택했을 때만 이 맥의 Keychain(\(out.privacy.keychainService))에 저장합니다.
+                  - AI 에이전트가 이 CLI의 출력을 읽으면, 그 내용은 사용 중인 AI 제공업체로 전송됩니다. --redact로 일부를 가릴 수 있습니다.
+                  - 자세히: \(out.privacy.policyURL)
 
                 Author     : \(out.author)
                 Repository : \(out.repository)

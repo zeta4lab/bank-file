@@ -443,6 +443,21 @@ public enum AppMetadata {
     public static let organization = "zeta4lab"
     public static let repositoryURL = "https://github.com/zeta4lab/bank-file"
     public static let license = "Apache-2.0"
+    public static let summaryKo = "카카오뱅크·토스뱅크의 암호화된 엑셀(.xlsx) 거래내역을 이 맥 안에서만 복호화하고, JSON·CSV·YAML·Markdown으로 변환합니다."
+    public static let privacyURL = "https://github.com/zeta4lab/bank-file/blob/main/plugins/bank-file/PRIVACY.md"
+    /// Keep in step with `platforms` in Package.swift.
+    public static let minimumMacOS = "26.0"
+    /// The CPU architecture this binary was built for.
+    public static var architecture: String {
+        #if arch(arm64)
+        return "arm64"
+        #elseif arch(x86_64)
+        return "x86_64"
+        #else
+        return "unknown"
+        #endif
+    }
+    public static var supportedBanks: [BankKind] { BankKind.allCases.filter { $0 != .unknown } }
     public static let maxFileBytes = 32 * 1024 * 1024 // 32 MiB
     public static let maxZipEntries = 2048
     public static let maxZipUncompressedBytes = 64 * 1024 * 1024 // 64 MiB

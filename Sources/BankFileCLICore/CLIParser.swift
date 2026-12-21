@@ -820,7 +820,7 @@ public enum HelpText {
             COMMANDS:
               describe                 기계 판독용 CLI 기능·스키마·종료코드 매니페스트 출력
               doctor                   macOS 앱·CLI·환경 상태 점검
-              about                    버전·라이선스·저장소 정보
+              about                    버전·요구사항·개인정보·라이선스 정보
               inspect <file.xlsx>      비밀번호 없이 암호화 방식·파일 크기 메타데이터 확인
               summary <file.xlsx>      원본 행 비노출 집계 요약 (월별·유형별·총 입출금)
               query <file.xlsx>        필터·정렬·페이지네이션 거래 조회 (기본 50건, --redact 지원)
